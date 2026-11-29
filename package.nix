@@ -2,6 +2,7 @@
 {
   llvmPackages_23,
   cmake,
+  ninja,
   pkg-config,
   gtest,
   src,
@@ -20,6 +21,7 @@ llvmPackages_23.stdenv.mkDerivation {
 
   nativeBuildInputs = [
     cmake
+    ninja
     pkg-config
   ];
 

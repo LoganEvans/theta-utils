@@ -4,277 +4,371 @@
 
 #pragma once
 
-#include <cstddef>
-#include <cstdint>
+#include <concepts>
+#include <string_view>
+#include <theta/arch/detail/defs.hpp>
+#include <theta/arch/detail/runtime_caps.hpp>
+#include <type_traits>
 
-// ============================================================================
-// Layer 1: -Wundef-safe 0/1 Preprocessor Macros
-// Use ONLY at `#include` dispatch boundaries and target-gated intrinsic /
-// inline-`asm` blocks. Inside C++ logic, prefer `theta::arch::*` constexprs.
-// ============================================================================
-
-#if defined(__x86_64__) || defined(_M_X64)
-#define THETA_ARCH_X86_64 1
-#else
-#define THETA_ARCH_X86_64 0
-#endif
-
-#if defined(__aarch64__) || defined(_M_ARM64)
-#define THETA_ARCH_AARCH64 1
-#else
-#define THETA_ARCH_AARCH64 0
-#endif
-
-#if defined(__linux__)
-#define THETA_OS_LINUX 1
-#else
-#define THETA_OS_LINUX 0
-#endif
-
-#if THETA_OS_LINUX && __has_include(<sys/rseq.h>)
-#define THETA_HAS_LINUX_RSEQ 1
-#else
-#define THETA_HAS_LINUX_RSEQ 0
-#endif
-
-// Sanitizer detection
-#if defined(__SANITIZE_THREAD__)
-#define THETA_TSAN_ENABLED 1
-#elif defined(__has_feature)
-#if __has_feature(thread_sanitizer)
-#define THETA_TSAN_ENABLED 1
-#else
-#define THETA_TSAN_ENABLED 0
-#endif
-#else
-#define THETA_TSAN_ENABLED 0
-#endif
-
-#if defined(__SANITIZE_ADDRESS__)
-#define THETA_ASAN_ENABLED 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define THETA_ASAN_ENABLED 1
-#else
-#define THETA_ASAN_ENABLED 0
-#endif
-#else
-#define THETA_ASAN_ENABLED 0
-#endif
-
-// x86-64 SIMD & ISA feature macros
-#if THETA_ARCH_X86_64 && defined(__SSE2__)
-#define THETA_SIMD_SSE2 1
-#else
-#define THETA_SIMD_SSE2 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX2__)
-#define THETA_SIMD_AVX2 1
-#else
-#define THETA_SIMD_AVX2 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX512F__)
-#define THETA_SIMD_AVX512F 1
-#else
-#define THETA_SIMD_AVX512F 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX512BW__)
-#define THETA_SIMD_AVX512BW 1
-#else
-#define THETA_SIMD_AVX512BW 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX512VL__)
-#define THETA_SIMD_AVX512VL 1
-#else
-#define THETA_SIMD_AVX512VL 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX512VBMI__)
-#define THETA_SIMD_AVX512VBMI 1
-#else
-#define THETA_SIMD_AVX512VBMI 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__AVX512VBMI2__)
-#define THETA_SIMD_AVX512VBMI2 1
-#else
-#define THETA_SIMD_AVX512VBMI2 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__BMI__)
-#define THETA_ARCH_X86_BMI 1
-#else
-#define THETA_ARCH_X86_BMI 0
-#endif
-
-#if THETA_ARCH_X86_64 && defined(__BMI2__)
-#define THETA_ARCH_X86_BMI2 1
-#else
-#define THETA_ARCH_X86_BMI2 0
-#endif
-
-// AArch64 SIMD & ISA feature macros
-#if THETA_ARCH_AARCH64 && defined(__ARM_NEON)
-#define THETA_SIMD_NEON 1
-#else
-#define THETA_SIMD_NEON 0
-#endif
-
-#if THETA_ARCH_AARCH64 && defined(__ARM_FEATURE_SVE)
-#define THETA_SIMD_SVE 1
-#else
-#define THETA_SIMD_SVE 0
-#endif
-
-#if THETA_ARCH_AARCH64 && defined(__ARM_FEATURE_SVE2)
-#define THETA_SIMD_SVE2 1
-#else
-#define THETA_SIMD_SVE2 0
-#endif
-
-#if THETA_ARCH_AARCH64 && defined(__ARM_FEATURE_ATOMICS)
-#define THETA_ARM_HAS_LSE 1
-#else
-#define THETA_ARM_HAS_LSE 0
-#endif
-
-#if THETA_ARCH_AARCH64 && defined(__ARM_FEATURE_QRCPC)
-#define THETA_ARM_HAS_RCPC 1
-#else
-#define THETA_ARM_HAS_RCPC 0
-#endif
-
-// Microarchitectural vendor / tuning hints (predefined by Clang or CMake)
-#if THETA_ARCH_X86_64 &&                                                  \
-    (defined(THETA_X86_VENDOR_AMD) || defined(__znver1__) ||              \
-     defined(__znver2__) || defined(__znver3__) || defined(__znver4__) || \
-     defined(__znver5__) || defined(__znver6__))
-#define THETA_ARCH_X86_AMD 1
-#else
-#define THETA_ARCH_X86_AMD 0
-#endif
-
-#if THETA_ARCH_X86_64 && \
-    (defined(THETA_AVX512_DOUBLE_PUMPED) || defined(__znver4__))
-#define THETA_ARCH_AVX512_DOUBLE_PUMPED 1
-#else
-#define THETA_ARCH_AVX512_DOUBLE_PUMPED 0
-#endif
-
-// Shared compiler codegen & loop-control attributes
-#ifndef THETA_FORCE_INLINE
-#define THETA_FORCE_INLINE __attribute__((always_inline)) inline
-#endif
-#ifndef THETA_NOINLINE
-#define THETA_NOINLINE __attribute__((noinline)) inline
-#endif
-#ifndef THETA_ALIGNED_NOINLINE
-#define THETA_ALIGNED_NOINLINE __attribute__((noinline, aligned(64))) inline
-#endif
-#ifndef THETA_COLD_NOINLINE
-#define THETA_COLD_NOINLINE __attribute__((noinline, cold)) inline
-#endif
-
-#ifndef THETA_MUSTTAIL
-#if defined(__has_cpp_attribute)
-#if defined(__clang__) && __has_cpp_attribute(clang::musttail)
-#define THETA_MUSTTAIL [[clang::musttail]]
-#elif defined(__GNUC__) && __has_cpp_attribute(gnu::musttail)
-#define THETA_MUSTTAIL [[gnu::musttail]]
-#else
-#define THETA_MUSTTAIL
-#endif
-#else
-#define THETA_MUSTTAIL
-#endif
-#endif
-
-#ifndef THETA_DISABLE_UNROLL
-#if defined(__clang__)
-#define THETA_DISABLE_UNROLL _Pragma("clang loop unroll(disable)")
-#define THETA_SCALAR_LOOP \
-  _Pragma("clang loop vectorize(disable) unroll(disable)")
-#elif defined(__GNUC__)
-#define THETA_DISABLE_UNROLL
-#define THETA_SCALAR_LOOP _Pragma("GCC novector")
-#else
-#define THETA_DISABLE_UNROLL
-#define THETA_SCALAR_LOOP
-#endif
-#endif
-
-// ============================================================================
-// Layer 2: `theta::arch` Compile-Time Capability & Behavioral Traits
-// Prefer these inside C++ algorithms, `if constexpr`, and tuning tables.
-// ============================================================================
 namespace theta::arch {
 
-inline constexpr bool kIsX86_64 = (THETA_ARCH_X86_64 != 0);
-inline constexpr bool kIsAarch64 = (THETA_ARCH_AARCH64 != 0);
-inline constexpr bool kIsLinux = (THETA_OS_LINUX != 0);
-inline constexpr bool kHasLinuxRseq = (THETA_HAS_LINUX_RSEQ != 0);
+namespace detail {
 
-inline constexpr bool kTsanEnabled = (THETA_TSAN_ENABLED != 0);
-inline constexpr bool kAsanEnabled = (THETA_ASAN_ENABLED != 0);
+[[nodiscard]] constexpr std::string_view tier_target_attr(Tier tier) noexcept {
+  switch (tier) {
+    case Tier::kPortable:
+    case Tier::kLinuxRseq:
+      return "";
+    case Tier::kX86_64:
+      return (THETA_CAN_MULTIVERSION_X86_64 != 0) ? "sse2" : "";
+    case Tier::kSse42:
+      return (THETA_CAN_MULTIVERSION_X86_64 != 0)
+                 ? "sse4.2,pclmul,popcnt,ssse3,sse4.1"
+                 : "";
+    case Tier::kAvx2:
+      return (THETA_CAN_MULTIVERSION_X86_64 != 0)
+                 ? "avx2,bmi,bmi2,lzcnt,pclmul,popcnt,sse4.2"
+                 : "";
+    case Tier::kAvx512:
+      return (THETA_CAN_MULTIVERSION_X86_64 != 0)
+                 ? "avx512f,avx512bw,avx512vl,avx512dq,avx512vbmi,avx512vbmi2,"
+                   "vpclmulqdq,avx2,bmi,bmi2,lzcnt,pclmul,popcnt"
+                 : "";
+    case Tier::kAarch64:
+      return (THETA_CAN_MULTIVERSION_AARCH64 != 0) ? "+simd" : "";
+    case Tier::kSve2:
+      return (THETA_CAN_MULTIVERSION_AARCH64 != 0) ? "+sve+sve2+sha3" : "";
+  }
+  return "";
+}
 
-inline constexpr bool kHasSse2 = (THETA_SIMD_SSE2 != 0);
-inline constexpr bool kHasAvx2 = (THETA_SIMD_AVX2 != 0);
-inline constexpr bool kHasAvx512F = (THETA_SIMD_AVX512F != 0);
-inline constexpr bool kHasAvx512Bw = (THETA_SIMD_AVX512BW != 0);
-inline constexpr bool kHasAvx512Vl = (THETA_SIMD_AVX512VL != 0);
-inline constexpr bool kHasAvx512Vbmi = (THETA_SIMD_AVX512VBMI != 0);
-inline constexpr bool kHasAvx512Vbmi2 = (THETA_SIMD_AVX512VBMI2 != 0);
-inline constexpr bool kHasBmi = (THETA_ARCH_X86_BMI != 0);
-inline constexpr bool kHasBmi2 = (THETA_ARCH_X86_BMI2 != 0);
+template <Tier kTierVal, bool kStaticOk, bool kMultiversionOk>
+struct TierDescriptor {
+  static constexpr Tier kTier = kTierVal;
+  static constexpr std::string_view kName = tier_name(kTierVal);
+  static constexpr std::string_view kTargetAttr = tier_target_attr(kTierVal);
+  static constexpr bool kCompileTimeSupported = kStaticOk;
+  static constexpr bool kCanMultiversion = kMultiversionOk;
 
-inline constexpr bool kHasNeon = (THETA_SIMD_NEON != 0);
-inline constexpr bool kHasSve = (THETA_SIMD_SVE != 0);
-inline constexpr bool kHasSve2 = (THETA_SIMD_SVE2 != 0);
-inline constexpr bool kHasArmLse = (THETA_ARM_HAS_LSE != 0);
-inline constexpr bool kHasArmRcpc = (THETA_ARM_HAS_RCPC != 0);
+  [[nodiscard]] static constexpr bool compile_time_supported() noexcept {
+    return kCompileTimeSupported;
+  }
 
-inline constexpr std::size_t kCacheLineBytes = 64U;
+  [[nodiscard]] static constexpr bool can_multiversion() noexcept {
+    return kCanMultiversion;
+  }
 
-// Behavioral microarchitecture traits
-// True when the target ABI & uarch provide a 128B stack red-zone and ~15-cycle
-// partial Store-to-Load Forwarding reject stall (`movw -6(%rsp) -> movq
-// -8(%rsp)`).
-inline constexpr bool kHasRedZoneStlfPause = kIsX86_64 && !kTsanEnabled;
+  [[nodiscard]] static bool supported() noexcept {
+    if constexpr (kTierVal == Tier::kPortable) {
+      return true;
+    } else if constexpr (!kMultiversionOk) {
+      return false;
+    } else {
+      return runtime_caps().supports(kTierVal);
+    }
+  }
+};
 
-// True when EVEX `%xmm16..31` / `%ymm16..31` / `%zmm16..31` are available to
-// avoid touching legacy `%ymm0..15` (`vzeroupper`-free vector codegen).
-inline constexpr bool kHasEvexHighRegs = kIsX86_64 && kHasAvx512Vl;
+}  // namespace detail
 
-// True on AMD Zen microarchitectures (`znver1..znver6`).
-inline constexpr bool kX86VendorAmd = (THETA_ARCH_X86_AMD != 0);
+// ============================================================================
+// Canonical Workspace Architecture Groupings (`CONVENTIONS.md` §1)
+//
+// Each grouping is an open sub-namespace under `theta::arch::` so downstream
+// libraries can expose explicit per-tier instantiations
+// (`theta::arch::portable::*`, `theta::arch::linux_rseq::*`,
+// `theta::arch::avx2::*`, etc.) while also querying compile-time,
+// multi-versioning, and runtime host+OS support or parameterizing templates
+// over `theta::arch::<grouping>::Tag`.
+// ============================================================================
 
-// True when 512-bit ZMM instructions are double-pumped over 256-bit execution
-// pipes (e.g., AMD Zen 4), favoring 256-bit EVEX `%ymm16..31` loops.
-inline constexpr bool kAvx512DoublePumped =
-    (THETA_ARCH_AVX512_DOUBLE_PUMPED != 0);
+namespace portable {
+struct Tag : detail::TierDescriptor<Tier::kPortable, (THETA_TIER_PORTABLE != 0),
+                                    true> {
+  [[nodiscard]] static constexpr bool supported() noexcept { return true; }
+};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] constexpr bool supported() noexcept { return true; }
+}  // namespace portable
 
-// True on Intel server/client cores with Fast Short REP MOVSB (`FSRM` /
-// `ERMS`).
-#if defined(__FSRM__)
-inline constexpr bool kHasFastFsrm = true;
-#else
-inline constexpr bool kHasFastFsrm = kIsX86_64 && kHasAvx512F && !kX86VendorAmd;
-#endif
+namespace linux_rseq {
+struct Tag
+    : detail::TierDescriptor<Tier::kLinuxRseq, (THETA_TIER_LINUX_RSEQ != 0),
+                             (THETA_TIER_LINUX_RSEQ != 0)> {};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace linux_rseq
 
-// Zero-header-bloat polite SMT / spin-loop pipeline yield hint (`pause` on
-// x86-64, low-latency `yield` on AArch64).
-THETA_FORCE_INLINE void cpu_relax() noexcept {
-#if THETA_ARCH_X86_64
-  __builtin_ia32_pause();
-#elif THETA_ARCH_AARCH64
-  __builtin_arm_yield();
-#else
-  __atomic_signal_fence(__ATOMIC_SEQ_CST);
-#endif
+namespace x86_64 {
+struct Tag : detail::TierDescriptor<Tier::kX86_64, (THETA_TIER_X86_64 != 0),
+                                    (THETA_ARCH_X86_64 != 0)> {};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace x86_64
+
+namespace sse42 {
+struct Tag : detail::TierDescriptor<Tier::kSse42, (THETA_TIER_SSE42 != 0),
+                                    (THETA_TIER_SSE42 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_X86_64 != 0)> {
+};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace sse42
+
+namespace avx2 {
+struct Tag : detail::TierDescriptor<Tier::kAvx2, (THETA_TIER_AVX2 != 0),
+                                    (THETA_TIER_AVX2 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_X86_64 != 0)> {
+};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace avx2
+
+namespace avx512 {
+struct Tag : detail::TierDescriptor<Tier::kAvx512, (THETA_TIER_AVX512 != 0),
+                                    (THETA_TIER_AVX512 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_X86_64 != 0)> {
+};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace avx512
+
+namespace aarch64 {
+struct Tag : detail::TierDescriptor<Tier::kAarch64, (THETA_TIER_AARCH64 != 0),
+                                    (THETA_ARCH_AARCH64 != 0)> {};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace aarch64
+
+namespace sve2 {
+struct Tag : detail::TierDescriptor<Tier::kSve2, (THETA_TIER_SVE2 != 0),
+                                    (THETA_TIER_SVE2 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_AARCH64 != 0)> {
+};
+inline constexpr Tier kTier = Tag::kTier;
+inline constexpr std::string_view kName = Tag::kName;
+inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
+inline constexpr bool kCompileTimeSupported = Tag::kCompileTimeSupported;
+inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
+[[nodiscard]] constexpr bool compile_time_supported() noexcept {
+  return kCompileTimeSupported;
+}
+[[nodiscard]] constexpr bool can_multiversion() noexcept {
+  return kCanMultiversion;
+}
+[[nodiscard]] inline bool supported() noexcept { return Tag::supported(); }
+}  // namespace sve2
+
+// ============================================================================
+// Enum-Indexed & Policy-Parameterized Tier Queries & Selectors
+// ============================================================================
+
+[[nodiscard]] constexpr bool compile_time_supported(Tier tier) noexcept {
+  switch (tier) {
+    case Tier::kPortable:
+      return portable::kCompileTimeSupported;
+    case Tier::kLinuxRseq:
+      return linux_rseq::kCompileTimeSupported;
+    case Tier::kX86_64:
+      return x86_64::kCompileTimeSupported;
+    case Tier::kSse42:
+      return sse42::kCompileTimeSupported;
+    case Tier::kAvx2:
+      return avx2::kCompileTimeSupported;
+    case Tier::kAvx512:
+      return avx512::kCompileTimeSupported;
+    case Tier::kAarch64:
+      return aarch64::kCompileTimeSupported;
+    case Tier::kSve2:
+      return sve2::kCompileTimeSupported;
+  }
+  return false;
+}
+
+[[nodiscard]] constexpr bool can_multiversion(Tier tier) noexcept {
+  switch (tier) {
+    case Tier::kPortable:
+      return portable::kCanMultiversion;
+    case Tier::kLinuxRseq:
+      return linux_rseq::kCanMultiversion;
+    case Tier::kX86_64:
+      return x86_64::kCanMultiversion;
+    case Tier::kSse42:
+      return sse42::kCanMultiversion;
+    case Tier::kAvx2:
+      return avx2::kCanMultiversion;
+    case Tier::kAvx512:
+      return avx512::kCanMultiversion;
+    case Tier::kAarch64:
+      return aarch64::kCanMultiversion;
+    case Tier::kSve2:
+      return sve2::kCanMultiversion;
+  }
+  return false;
+}
+
+[[nodiscard]] inline bool runtime_supported(Tier tier) noexcept {
+  switch (tier) {
+    case Tier::kPortable:
+      return portable::supported();
+    case Tier::kLinuxRseq:
+      return linux_rseq::supported();
+    case Tier::kX86_64:
+      return x86_64::supported();
+    case Tier::kSse42:
+      return sse42::supported();
+    case Tier::kAvx2:
+      return avx2::supported();
+    case Tier::kAvx512:
+      return avx512::supported();
+    case Tier::kAarch64:
+      return aarch64::supported();
+    case Tier::kSve2:
+      return sve2::supported();
+  }
+  return false;
+}
+
+template <class T>
+concept TierTag = requires {
+  { T::kTier } -> std::convertible_to<Tier>;
+  { T::kName } -> std::convertible_to<std::string_view>;
+  { T::kCompileTimeSupported } -> std::convertible_to<bool>;
+  { T::kCanMultiversion } -> std::convertible_to<bool>;
+  { T::supported() } noexcept -> std::same_as<bool>;
+};
+
+namespace detail {
+
+template <TierTag... Tags>
+struct SelectCompileTimeTierImpl;
+
+template <TierTag First>
+struct SelectCompileTimeTierImpl<First> {
+  static_assert(First::kCompileTimeSupported,
+                "At least one fallback tier (e.g. portable::Tag) in "
+                "SelectCompileTimeTier must be statically supported");
+  using Type = First;
+};
+
+template <TierTag First, TierTag Second, TierTag... Rest>
+struct SelectCompileTimeTierImpl<First, Second, Rest...> {
+  using Type = std::conditional_t<
+      First::kCompileTimeSupported, First,
+      typename SelectCompileTimeTierImpl<Second, Rest...>::Type>;
+};
+
+}  // namespace detail
+
+// Resolves at compile time to the highest-priority `TierTag` in `Tags...`
+// whose `kCompileTimeSupported` is `true` (respecting sanitizer overrides such
+// as TSan disabling `linux_rseq::Tag`).
+template <TierTag First, TierTag... Rest>
+using SelectCompileTimeTier =
+    typename detail::SelectCompileTimeTierImpl<First, Rest...>::Type;
+
+// Resolves at runtime to the highest-priority `TierTag` in `Tags...` whose
+// `supported()` is `true` on the current CPU + OS kernel.
+template <TierTag First, TierTag... Rest>
+[[nodiscard]] inline Tier select_runtime_tier() noexcept {
+  if (First::supported()) {
+    return First::kTier;
+  }
+  if constexpr (sizeof...(Rest) > 0U) {
+    return select_runtime_tier<Rest...>();
+  } else {
+    return Tier::kPortable;
+  }
+}
+
+// Canonical best-tier resolvers for concurrency (`linux_rseq > portable`) and
+// ISA/SIMD (`avx512 > avx2 > sse42 > x86_64` / `sve2 > aarch64` / `portable`).
+using BestConcurrencyTag =
+    SelectCompileTimeTier<linux_rseq::Tag, portable::Tag>;
+inline constexpr Tier kBestConcurrencyTier = BestConcurrencyTag::kTier;
+
+[[nodiscard]] inline Tier best_runtime_concurrency_tier() noexcept {
+  return select_runtime_tier<linux_rseq::Tag, portable::Tag>();
+}
+
+using BestIsaTag =
+    SelectCompileTimeTier<avx512::Tag, avx2::Tag, sse42::Tag, x86_64::Tag,
+                          sve2::Tag, aarch64::Tag, portable::Tag>;
+inline constexpr Tier kBestIsaTier = BestIsaTag::kTier;
+
+[[nodiscard]] inline Tier best_runtime_isa_tier() noexcept {
+  return select_runtime_tier<avx512::Tag, avx2::Tag, sse42::Tag, x86_64::Tag,
+                             sve2::Tag, aarch64::Tag, portable::Tag>();
 }
 
 }  // namespace theta::arch

@@ -1,3 +1,4 @@
+# FILENAME: .clang-format
 ---
 Language:        Cpp
 # BasedOnStyle:  Google

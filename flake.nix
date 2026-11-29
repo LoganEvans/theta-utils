@@ -17,13 +17,15 @@
       flake-utils,
       treefmt-nix,
     }:
-    (flake-utils.lib.eachDefaultSystem (
+    flake-utils.lib.eachDefaultSystem (
       system:
       let
         pkgs = import nixpkgs {
           inherit system;
           config.allowUnfree = true;
         };
+
+        devTools = import ./nix/devTools.nix { inherit pkgs; };
 
         theta-utils-drv = pkgs.callPackage ./package.nix {
           src = self;
@@ -35,49 +37,44 @@
           cmakeOnly = true;
         };
 
+        test-drv = theta-utils-drv.overrideAttrs (oldAttrs: {
+          cmakeBuildType = "Debug";
+          doCheck = true;
+          nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [
+            pkgs.llvmPackages_23.clang-tools
+            pkgs.python3
+          ];
+        });
+
         treefmtEval = treefmt-nix.lib.evalModule pkgs ./treefmt.nix;
       in
       {
-        packages = rec {
+        packages = {
           theta-utils = theta-utils-drv;
           cmake = theta-cmake-drv;
-
-          test = theta-utils-drv.overrideAttrs (_attrs: {
-            cmakeBuildType = "Debug";
-            doCheck = true;
-          });
-
+          test = test-drv;
           default = theta-utils-drv;
         };
 
         devShells.default = theta-utils-drv.overrideAttrs (oldAttrs: {
           cmakeBuildType = "Debug";
           doCheck = true;
-          nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [
-            pkgs.ninja
-            pkgs.gdb
-            pkgs.perf
-            pkgs.llvmPackages_23.clang-tools
-            pkgs.cmake-format
-            pkgs.nixfmt
-            pkgs.shellcheck
-            pkgs.shfmt
-            pkgs.ruff
-            treefmtEval.config.build.wrapper
-          ];
+          nativeBuildInputs =
+            (oldAttrs.nativeBuildInputs or [ ])
+            ++ devTools.devShellPackages
+            ++ [
+              treefmtEval.config.build.wrapper
+            ];
         });
 
         formatter = treefmtEval.config.build.wrapper;
 
         checks = {
           formatting = treefmtEval.config.build.check self;
-          test = theta-utils-drv.overrideAttrs (_attrs: {
-            cmakeBuildType = "Debug";
-            doCheck = true;
-          });
+          test = test-drv;
         };
       }
-    ))
+    )
     // {
       lib = {
         mkThetaFlake = import ./nix/mkThetaFlake.nix {
