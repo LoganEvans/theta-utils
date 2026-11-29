@@ -336,4 +336,29 @@ CMAKE
     -DCMAKE_CXX_FLAGS="-march=znver4 -mtune=icelake-server" \
     -DEXPECT_AMD=OFF >/dev/null
   cmake --build "${WORK_DIR}/mtune-intel" >/dev/null
+
+  # `-mtune=native` and `-mtune=generic` MUST NOT clobber `-march=znver4`'s
+  # AMD vendor or double-pumped AVX-512 traits!
+  NIX_ENFORCE_NO_NATIVE=0 NIX_ENFORCE_NO_NATIVE_x86_64_unknown_linux_gnu=0 \
+    cmake -S "${MTUNE_SRC}" -B "${WORK_DIR}/mtune-native" -G Ninja \
+    -DCMAKE_CXX_COMPILER="${CXX_COMPILER}" \
+    -DCMAKE_CXX_FLAGS="-march=znver4 -mtune=native" \
+    -DEXPECT_AMD=ON >/dev/null
+  NIX_ENFORCE_NO_NATIVE=0 NIX_ENFORCE_NO_NATIVE_x86_64_unknown_linux_gnu=0 \
+    cmake --build "${WORK_DIR}/mtune-native" >/dev/null
+
+  cmake -S "${MTUNE_SRC}" -B "${WORK_DIR}/mtune-generic" -G Ninja \
+    -DCMAKE_CXX_COMPILER="${CXX_COMPILER}" \
+    -DCMAKE_CXX_FLAGS="-march=znver4 -mtune=generic" \
+    -DEXPECT_AMD=ON >/dev/null
+  cmake --build "${WORK_DIR}/mtune-generic" >/dev/null
+
+  # Config-scoped `CMAKE_CXX_FLAGS_RELEASE` `-mtune=znver4` must also propagate.
+  cmake -S "${MTUNE_SRC}" -B "${WORK_DIR}/mtune-cfg" -G Ninja \
+    -DCMAKE_CXX_COMPILER="${CXX_COMPILER}" \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_CXX_FLAGS="-march=x86-64-v4" \
+    -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -mtune=znver4" \
+    -DEXPECT_AMD=ON >/dev/null
+  cmake --build "${WORK_DIR}/mtune-cfg" >/dev/null
 fi

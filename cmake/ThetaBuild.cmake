@@ -209,24 +209,43 @@ macro(theta_configure_optimization)
   if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
     # Work around Clang's X86TargetInfo::getTargetDefines using TargetCPU
     # instead of TuneCPU for `__tune_*__` macros when `-mtune=` is passed in
-    # `CMAKE_CXX_FLAGS` without `-DTHETA_X86_VENDOR_AMD`.
-    if("${CMAKE_CXX_FLAGS}" MATCHES "-mtune="
-       AND NOT "${CMAKE_CXX_FLAGS}" MATCHES
+    # `CMAKE_CXX_FLAGS` / `CMAKE_CXX_FLAGS_<CONFIG>` without an explicit
+    # `-DTHETA_X86_VENDOR_AMD`. `-mtune=native`, `-mtune=generic`, and
+    # `-mtune=x86-64*` must NEVER override `-march=`'s vendor/double-pumped
+    # traits; only explicit AMD (`znver*`) or explicit known non-AMD CPU uarchs
+    # set `THETA_X86_VENDOR_AMD`.
+    set(_theta_combined_cxx_flags "${CMAKE_CXX_FLAGS}")
+    if(DEFINED CMAKE_BUILD_TYPE AND NOT "${CMAKE_BUILD_TYPE}" STREQUAL "")
+      string(TOUPPER "${CMAKE_BUILD_TYPE}" _theta_cfg_upper)
+      if(DEFINED "CMAKE_CXX_FLAGS_${_theta_cfg_upper}")
+        string(APPEND _theta_combined_cxx_flags
+               " ${CMAKE_CXX_FLAGS_${_theta_cfg_upper}}")
+      endif()
+      unset(_theta_cfg_upper)
+    endif()
+
+    if("${_theta_combined_cxx_flags}" MATCHES "-mtune="
+       AND NOT "${_theta_combined_cxx_flags}" MATCHES
            "-D[[:space:]]*THETA_X86_VENDOR_AMD")
       string(REGEX MATCHALL "-mtune=([A-Za-z0-9_-]+)" _theta_mtune_matches
-                   "${CMAKE_CXX_FLAGS}")
+                   "${_theta_combined_cxx_flags}")
       if(_theta_mtune_matches)
         list(GET _theta_mtune_matches -1 _theta_last_mtune)
         string(REGEX REPLACE "^-mtune=" "" _theta_tune_cpu
                              "${_theta_last_mtune}")
-        if(_theta_tune_cpu MATCHES "^znver[1-6]$")
+        if(_theta_tune_cpu MATCHES
+           "^(znver[1-6]|bdver[1-4]|btver[12]|amdfam10)$")
           add_compile_definitions(THETA_X86_VENDOR_AMD=1)
           if(_theta_tune_cpu STREQUAL "znver4")
             add_compile_definitions(THETA_AVX512_DOUBLE_PUMPED=1)
           else()
             add_compile_definitions(THETA_AVX512_DOUBLE_PUMPED=0)
           endif()
-        else()
+        elseif(
+          _theta_tune_cpu
+          MATCHES
+          "^(intel|core2|corei7(-avx)?|nehalem|westmere|sandybridge|ivybridge|haswell|broadwell|skylake(-avx512)?|cascadelake|cooperlake|icelake-(client|server)|tigerlake|rocketlake|alderlake|raptorlake|meteorlake|arrowlake(-s)?|lunarlake|pantherlake|sapphirerapids|emeraldrapids|graniterapids(-d)?|sierraforest|grandridge|clearwaterforest|bonnell|silvermont|goldmont(-plus)?|tremont|gracemont|crestmont|skymont|knl|knm)$"
+        )
           add_compile_definitions(THETA_X86_VENDOR_AMD=0
                                   THETA_AVX512_DOUBLE_PUMPED=0)
         endif()
@@ -235,6 +254,7 @@ macro(theta_configure_optimization)
       endif()
       unset(_theta_mtune_matches)
     endif()
+    unset(_theta_combined_cxx_flags)
 
     set(_theta_pgo_list "${THETA_PGO_PROFILE_LIST}")
     if("${_theta_pgo_list}" STREQUAL ""

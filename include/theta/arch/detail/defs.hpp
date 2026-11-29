@@ -439,54 +439,43 @@ using ArchU8 = std::uint8_t;
 #define THETA_TARGET_SVE2
 #endif
 
-// Linkage-neutral C++23 codegen attributes (safe on out-of-line `.cpp`
-// definitions, member declarations, and C++23 lambdas without injecting
-// `inline` linkage).
-#ifndef THETA_ATTR_FORCE_INLINE
-#if defined(__clang__) || defined(__GNUC__)
-#define THETA_ATTR_FORCE_INLINE [[gnu::always_inline]]
-#else
-#define THETA_ATTR_FORCE_INLINE
-#endif
-#endif
-
-#ifndef THETA_ATTR_NOINLINE
-#if defined(__clang__) || defined(__GNUC__)
-#define THETA_ATTR_NOINLINE [[gnu::noinline]]
-#else
-#define THETA_ATTR_NOINLINE
-#endif
-#endif
-
-#ifndef THETA_ATTR_ALIGNED_NOINLINE
-#if defined(__clang__) || defined(__GNUC__)
-#define THETA_ATTR_ALIGNED_NOINLINE [[gnu::noinline, gnu::aligned(64)]]
-#else
-#define THETA_ATTR_ALIGNED_NOINLINE
-#endif
-#endif
-
-#ifndef THETA_ATTR_COLD_NOINLINE
-#if defined(__clang__) || defined(__GNUC__)
-#define THETA_ATTR_COLD_NOINLINE [[gnu::noinline, gnu::cold]]
-#else
-#define THETA_ATTR_COLD_NOINLINE
-#endif
-#endif
-
-// Header-inline helper macros (bundle `inline` linkage for `.hpp` definitions;
-// on out-of-line `.cpp` definitions or lambdas, use `THETA_ATTR_*` above).
+// Shared compiler codegen & loop-control attributes:
+// - `THETA_FORCE_INLINE` bundles `inline` (`always_inline` requires inline
+//   visibility at every call site and triggers `-Wattributes` without it).
+// - `THETA_NOINLINE`, `THETA_ALIGNED_NOINLINE`, and `THETA_COLD_NOINLINE` are
+//   pure linkage-neutral attributes (zero implicit `inline` keyword) so they
+//   work uniformly on out-of-line `src/*.cpp` definitions, class methods,
+//   lambdas, and `inline` header functions without eliding `.cpp` symbols.
 #ifndef THETA_FORCE_INLINE
+#if defined(__clang__) || defined(__GNUC__)
 #define THETA_FORCE_INLINE __attribute__((always_inline)) inline
+#else
+#define THETA_FORCE_INLINE inline
 #endif
+#endif
+
 #ifndef THETA_NOINLINE
-#define THETA_NOINLINE __attribute__((noinline)) inline
+#if defined(__clang__) || defined(__GNUC__)
+#define THETA_NOINLINE __attribute__((noinline))
+#else
+#define THETA_NOINLINE
 #endif
+#endif
+
 #ifndef THETA_ALIGNED_NOINLINE
-#define THETA_ALIGNED_NOINLINE __attribute__((noinline, aligned(64))) inline
+#if defined(__clang__) || defined(__GNUC__)
+#define THETA_ALIGNED_NOINLINE __attribute__((noinline, aligned(64)))
+#else
+#define THETA_ALIGNED_NOINLINE
 #endif
+#endif
+
 #ifndef THETA_COLD_NOINLINE
-#define THETA_COLD_NOINLINE __attribute__((noinline, cold)) inline
+#if defined(__clang__) || defined(__GNUC__)
+#define THETA_COLD_NOINLINE __attribute__((noinline, cold))
+#else
+#define THETA_COLD_NOINLINE
+#endif
 #endif
 
 #ifndef THETA_MUSTTAIL

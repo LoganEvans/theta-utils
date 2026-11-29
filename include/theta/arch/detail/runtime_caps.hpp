@@ -585,7 +585,8 @@ THETA_FORCE_INLINE std::uint64_t query_xcr0() noexcept {
 #endif
 }
 
-[[nodiscard]] THETA_COLD_NOINLINE std::uint64_t init_runtime_caps() noexcept {
+[[nodiscard]] inline THETA_COLD_NOINLINE std::uint64_t
+init_runtime_caps() noexcept {
   std::uint64_t bits = probe_arch_runtime_caps().raw_bits();
   if (probe_linux_rseq_runtime()) {
     bits |= kCapTierLinuxRseq;

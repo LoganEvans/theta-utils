@@ -105,16 +105,19 @@ project(theta-healthy VERSION 0.1.0 LANGUAGES CXX)
 include("${SOURCE_DIR}/cmake/ThetaBuild.cmake")
 theta_enable_strict_warnings()
 add_library(theta-healthy SHARED src/healthy.cpp)
+add_library(theta-healthy-plugin MODULE src/healthy.cpp)
 target_include_directories(
   theta-healthy PUBLIC \$<BUILD_INTERFACE:\${CMAKE_CURRENT_SOURCE_DIR}/include>
                        \$<INSTALL_INTERFACE:\${CMAKE_INSTALL_INCLUDEDIR}>)
+target_include_directories(
+  theta-healthy-plugin PRIVATE \${CMAKE_CURRENT_SOURCE_DIR}/include)
 theta_add_header_check(TARGETS theta-healthy)
 if(BUILD_TESTING)
   add_executable(healthy_test tests/healthy_test.cpp)
   target_link_libraries(healthy_test PRIVATE theta-healthy)
   add_test(NAME healthy_unit COMMAND healthy_test)
 endif()
-theta_install_package(TARGETS theta-healthy)
+theta_install_package(TARGETS theta-healthy theta-healthy-plugin)
 CMAKE
 }
 
@@ -170,7 +173,7 @@ p.write_text(json.dumps(d, indent=2))
 PY
 expect_hc_fail "duplicate-nixpkgs_2" "${BAD_DUP}"
 
-# 3c. Missing // FILENAME: banner on header
+# 3c. Missing // FILENAME: banner on header or bench/ source
 BAD_BANNER="${WORK_DIR}/bad-banner"
 create_healthy_fixture "${BAD_BANNER}"
 cat >"${BAD_BANNER}/include/theta/healthy.hpp" <<'CPP'
@@ -180,6 +183,14 @@ int value() noexcept;
 }
 CPP
 expect_hc_fail "missing-filename-banner" "${BAD_BANNER}"
+
+BAD_BENCH_BANNER="${WORK_DIR}/bad-bench-banner"
+create_healthy_fixture "${BAD_BENCH_BANNER}"
+mkdir -p "${BAD_BENCH_BANNER}/bench"
+cat >"${BAD_BENCH_BANNER}/bench/missing_banner.cpp" <<'CPP'
+int unused_bench_helper() { return 0; }
+CPP
+expect_hc_fail "missing-bench-dir-banner" "${BAD_BENCH_BANNER}"
 
 # 3d. Missing #pragma once in header
 BAD_PRAGMA="${WORK_DIR}/bad-pragma"

@@ -93,8 +93,10 @@ if(BUILD_TESTING)
                                  PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
       target_compile_definitions("arch_matrix_${suffix}"
                                  PRIVATE "${define_name}=1")
-      target_compile_options("arch_matrix_${suffix}" PRIVATE -Wundef -Werror
-                                                             ${ARGN})
+      target_compile_options(
+        "arch_matrix_${suffix}"
+        PRIVATE -Wundef -Werror -UTHETA_X86_VENDOR_AMD
+                -UTHETA_AVX512_DOUBLE_PUMPED -UTHETA_FAST_FSRM ${ARGN})
     endfunction()
 
     _theta_add_arch_matrix_obj(x86_base THETA_MATRIX_X86_BASE -march=x86-64)

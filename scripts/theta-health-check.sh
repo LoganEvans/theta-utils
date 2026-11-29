@@ -246,7 +246,7 @@ for top_file in CMakeLists.txt flake.nix package.nix treefmt.nix README.md; do
   fi
 done
 
-for sub_dir in include src tests benchmarks cmake nix scripts; do
+for sub_dir in include src tests bench benchmarks cmake nix scripts; do
   if [[ -d ${sub_dir} ]]; then
     while IFS= read -r -d '' f; do
       check_file_banner "${f}"
@@ -332,14 +332,27 @@ if [[ -f "CMakeLists.txt" ]]; then
   # 5. Sanitizer pass (ASan + UBSan and TSan)
   if [[ ${SKIP_SANITIZERS} -eq 0 ]]; then
     echo "[5/7] Running ASan+UBSan and TSan sanitizer test suites ..."
+    USES_THETA_BUILD=0
+    if grep -Eq '(^|[^a-zA-Z0-9_])(theta_enable_strict_warnings|theta_configure_optimization)[[:space:]]*\(' CMakeLists.txt 2>/dev/null; then
+      USES_THETA_BUILD=1
+    fi
+
     ASAN_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/theta-health-asan-${REPO_NAME}.XXXXXX")"
     CLEANUP_PATHS+=("${ASAN_BUILD_DIR}")
-    cmake -S . -B "${ASAN_BUILD_DIR}" -G Ninja \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-      -DBUILD_TESTING=ON \
-      -DTHETA_ENABLE_ASAN=ON \
-      -DTHETA_ENABLE_UBSAN=ON \
-      -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g"
+    if [[ ${USES_THETA_BUILD} -eq 1 ]]; then
+      cmake -S . -B "${ASAN_BUILD_DIR}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DBUILD_TESTING=ON \
+        -DTHETA_ENABLE_ASAN=ON \
+        -DTHETA_ENABLE_UBSAN=ON
+    else
+      CXXFLAGS="${CXXFLAGS:+${CXXFLAGS} }-fsanitize=address,undefined -fno-sanitize-recover=all -fno-omit-frame-pointer -g" \
+        cmake -S . -B "${ASAN_BUILD_DIR}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DBUILD_TESTING=ON \
+        -DTHETA_ENABLE_ASAN=ON \
+        -DTHETA_ENABLE_UBSAN=ON
+    fi
     cmake --build "${ASAN_BUILD_DIR}"
     ASAN_OPTIONS="detect_leaks=0:halt_on_error=1" \
       UBSAN_OPTIONS="halt_on_error=1:abort_on_error=1:print_stacktrace=1" \
@@ -348,11 +361,18 @@ if [[ -f "CMakeLists.txt" ]]; then
 
     TSAN_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/theta-health-tsan-${REPO_NAME}.XXXXXX")"
     CLEANUP_PATHS+=("${TSAN_BUILD_DIR}")
-    cmake -S . -B "${TSAN_BUILD_DIR}" -G Ninja \
-      -DCMAKE_BUILD_TYPE=RelWithDebInfo \
-      -DBUILD_TESTING=ON \
-      -DTHETA_ENABLE_TSAN=ON \
-      -DCMAKE_CXX_FLAGS="-fsanitize=thread -fno-omit-frame-pointer -g"
+    if [[ ${USES_THETA_BUILD} -eq 1 ]]; then
+      cmake -S . -B "${TSAN_BUILD_DIR}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DBUILD_TESTING=ON \
+        -DTHETA_ENABLE_TSAN=ON
+    else
+      CXXFLAGS="${CXXFLAGS:+${CXXFLAGS} }-fsanitize=thread -fno-omit-frame-pointer -g" \
+        cmake -S . -B "${TSAN_BUILD_DIR}" -G Ninja \
+        -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+        -DBUILD_TESTING=ON \
+        -DTHETA_ENABLE_TSAN=ON
+    fi
     cmake --build "${TSAN_BUILD_DIR}"
     TSAN_OPTIONS="halt_on_error=1" \
       ctest --test-dir "${TSAN_BUILD_DIR}" --output-on-failure --no-tests=error
@@ -443,7 +463,7 @@ CPP
         if [[ -n ${tgt_line} ]] && [[ ${tgt_line} != *-preload ]]; then
           exported_targets+=("${tgt_line}")
         fi
-      done < <(sed -nE 's/^add_library\((theta::[^[:space:])]+)[[:space:]].*/\1/p' "${targets_file}")
+      done < <(sed -nE 's/^add_library\((theta::[^[:space:])]+)[[:space:]]+(SHARED|STATIC|INTERFACE)[[:space:]]+IMPORTED.*/\1/p' "${targets_file}")
     fi
 
     local proj_dir="${consumer_work}/cmake_${pkg_name}"

@@ -539,7 +539,7 @@ TEST(ArchDecoderTest, ArmHwcapAndLinuxRseqBoundaryMatrix) {
 // ============================================================================
 
 #if THETA_CAN_MULTIVERSION_X86_64
-THETA_TARGET_X86_64 THETA_ATTR_NOINLINE
+THETA_TARGET_X86_64 THETA_NOINLINE
     std::uint64_t kernel_x86_64_sse2(const std::uint8_t* p) noexcept {
   __m128i v{};
   std::memcpy(&v, p, sizeof(v));
@@ -548,7 +548,7 @@ THETA_TARGET_X86_64 THETA_ATTR_NOINLINE
          static_cast<std::uint64_t>(_mm_extract_epi16(sad, 4));
 }
 
-THETA_TARGET_SSE42 THETA_ATTR_NOINLINE std::uint64_t kernel_sse42_pclmul(
+THETA_TARGET_SSE42 THETA_NOINLINE std::uint64_t kernel_sse42_pclmul(
     std::uint64_t x) noexcept {
   const std::uint64_t crc = _mm_crc32_u64(0xFFFFFFFFULL, x);
   const __m128i a = _mm_cvtsi64_si128(static_cast<long long>(x));
@@ -558,7 +558,7 @@ THETA_TARGET_SSE42 THETA_ATTR_NOINLINE std::uint64_t kernel_sse42_pclmul(
          static_cast<std::uint64_t>(_mm_popcnt_u64(x));
 }
 
-THETA_TARGET_AVX2 THETA_ATTR_NOINLINE std::uint64_t kernel_avx2_bmi2(
+THETA_TARGET_AVX2 THETA_NOINLINE std::uint64_t kernel_avx2_bmi2(
     const std::uint8_t* p, std::uint64_t mask) noexcept {
   const __m256i v = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(p));
   const __m256i sad = _mm256_sad_epu8(v, _mm256_setzero_si256());
@@ -571,7 +571,7 @@ THETA_TARGET_AVX2 THETA_ATTR_NOINLINE std::uint64_t kernel_avx2_bmi2(
   return sum_lo + ext + blsr + lz;
 }
 
-THETA_TARGET_AVX512 THETA_ATTR_NOINLINE std::uint64_t kernel_avx512_icelake(
+THETA_TARGET_AVX512 THETA_NOINLINE std::uint64_t kernel_avx512_icelake(
     const std::uint8_t* p) noexcept {
   const __m512i v = _mm512_loadu_si512(p);
   const __m512i perm = _mm512_permutexvar_epi8(v, v);   // VBMI
@@ -585,13 +585,13 @@ THETA_TARGET_AVX512 THETA_ATTR_NOINLINE std::uint64_t kernel_avx512_icelake(
 #endif
 
 #if THETA_CAN_MULTIVERSION_AARCH64
-THETA_TARGET_AARCH64 THETA_ATTR_NOINLINE
+THETA_TARGET_AARCH64 THETA_NOINLINE
     std::uint64_t kernel_aarch64_neon(const std::uint8_t* p) noexcept {
   const uint8x16_t v = vld1q_u8(p);
   return vaddvq_u8(v);
 }
 
-THETA_TARGET_SVE2 THETA_ATTR_NOINLINE std::uint64_t kernel_aarch64_sve2(
+THETA_TARGET_SVE2 THETA_NOINLINE std::uint64_t kernel_aarch64_sve2(
     std::uint64_t a, std::uint64_t b, std::uint64_t c) noexcept {
   std::uint64_t vl_bytes = 0ULL;
   uint64x2_t va = vdupq_n_u64(a);
@@ -637,31 +637,38 @@ TEST(ArchMultiversionTest, SupportedTiersCompileAndExecuteOnHost) {
 }
 
 // ============================================================================
-// 5. `THETA_MUSTTAIL`, `THETA_ATTR_*`, `THETA_NOINLINE` & Loop Control Pragmas
+// 5. `THETA_MUSTTAIL`, `THETA_NOINLINE` Attributes & Loop Control Pragmas
 // ============================================================================
 
-THETA_ATTR_NOINLINE std::uint64_t musttail_sum(std::uint64_t remaining,
-                                               std::uint64_t acc) noexcept {
+THETA_NOINLINE std::uint64_t musttail_sum(std::uint64_t remaining,
+                                          std::uint64_t acc) noexcept {
   if (remaining == 0ULL) {
     return acc;
   }
   THETA_MUSTTAIL return musttail_sum(remaining - 1ULL, acc + remaining);
 }
 
-THETA_NOINLINE std::uint64_t header_inline_noinline_fn(
+inline THETA_NOINLINE std::uint64_t header_inline_noinline_fn(
     std::uint64_t x) noexcept {
   return x + 7ULL;
 }
 
-THETA_ALIGNED_NOINLINE std::uint64_t header_inline_aligned_fn(
+inline THETA_ALIGNED_NOINLINE std::uint64_t header_inline_aligned_fn(
     std::uint64_t x) noexcept {
   return x + 13ULL;
 }
 
-THETA_COLD_NOINLINE std::uint64_t header_inline_cold_fn(
+inline THETA_COLD_NOINLINE std::uint64_t header_inline_cold_fn(
     std::uint64_t x) noexcept {
   return x + 29ULL;
 }
+
+struct StaticMethodHolder {
+  static THETA_ALIGNED_NOINLINE std::uint64_t compute(
+      std::uint64_t x) noexcept {
+    return x * 5ULL + 2ULL;
+  }
+};
 
 TEST(ArchCodegenMacrosTest, MusttailHandlesDeepRecursionInConstantStack) {
   constexpr std::uint64_t kDepth = 150000ULL;
@@ -690,13 +697,18 @@ TEST(ArchCodegenMacrosTest, OutOfLineAttributesLambdasAndLoopPragmasWork) {
   EXPECT_EQ(header_inline_noinline_fn(10ULL), 17ULL);
   EXPECT_EQ(header_inline_aligned_fn(10ULL), 23ULL);
   EXPECT_EQ(header_inline_cold_fn(10ULL), 39ULL);
+  EXPECT_EQ(StaticMethodHolder::compute(10ULL), 52ULL);
 
-  // Verify `THETA_ATTR_NOINLINE` works cleanly on C++23 lambdas
-  const auto noinline_lambda =
-      [] THETA_ATTR_NOINLINE(std::uint64_t v) noexcept {
-        return v * 3ULL + 1ULL;
-      };
+  // Verify linkage-neutral `THETA_NOINLINE` / `THETA_COLD_NOINLINE` work
+  // cleanly on lambdas.
+  const auto noinline_lambda = [](std::uint64_t v) THETA_NOINLINE noexcept {
+    return v * 3ULL + 1ULL;
+  };
+  const auto cold_lambda = [](std::uint64_t v) THETA_COLD_NOINLINE noexcept {
+    return v + 9ULL;
+  };
   EXPECT_EQ(noinline_lambda(10ULL), 31ULL);
+  EXPECT_EQ(cold_lambda(10ULL), 19ULL);
 
   std::uint64_t sum_a = 0ULL;
   THETA_DISABLE_UNROLL

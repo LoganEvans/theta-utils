@@ -121,7 +121,9 @@ inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
 
 namespace x86_64 {
 struct Tag : detail::TierDescriptor<Tier::kX86_64, (THETA_TIER_X86_64 != 0),
-                                    (THETA_ARCH_X86_64 != 0)> {};
+                                    (THETA_TIER_X86_64 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_X86_64 != 0)> {
+};
 inline constexpr Tier kTier = Tag::kTier;
 inline constexpr std::string_view kName = Tag::kName;
 inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
@@ -195,7 +197,9 @@ inline constexpr bool kCanMultiversion = Tag::kCanMultiversion;
 
 namespace aarch64 {
 struct Tag : detail::TierDescriptor<Tier::kAarch64, (THETA_TIER_AARCH64 != 0),
-                                    (THETA_ARCH_AARCH64 != 0)> {};
+                                    (THETA_TIER_AARCH64 != 0) ||
+                                        (THETA_CAN_MULTIVERSION_AARCH64 != 0)> {
+};
 inline constexpr Tier kTier = Tag::kTier;
 inline constexpr std::string_view kName = Tag::kName;
 inline constexpr std::string_view kTargetAttr = Tag::kTargetAttr;
