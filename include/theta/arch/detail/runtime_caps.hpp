@@ -61,6 +61,8 @@ inline constexpr std::uint64_t kArmHwcapAsimd = 1ULL << 1U;
 inline constexpr std::uint64_t kArmHwcapPmull = 1ULL << 4U;
 inline constexpr std::uint64_t kArmHwcapCrc32 = 1ULL << 7U;
 inline constexpr std::uint64_t kArmHwcapAtomics = 1ULL << 8U;
+// Linux emulates EL0 `MRS ID_AA64*_EL1`. Dispatch uses HWCAP/HWCAP2 only.
+inline constexpr std::uint64_t kArmHwcapCpuid = 1ULL << 11U;
 inline constexpr std::uint64_t kArmHwcapLrcpc = 1ULL << 15U;
 inline constexpr std::uint64_t kArmHwcapSha3 = 1ULL << 17U;
 inline constexpr std::uint64_t kArmHwcapSve = 1ULL << 22U;

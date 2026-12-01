@@ -489,6 +489,8 @@ TEST(ArchDecoderTest, ArmHwcapAndLinuxRseqBoundaryMatrix) {
   static_assert(kEmptyArm.supports(Tier::kPortable));
   static_assert(!kEmptyArm.supports(Tier::kAarch64));
   static_assert(!kEmptyArm.supports(Tier::kSve2));
+  static_assert(kArmHwcapCpuid == (1ULL << 11U));
+  static_assert(decode_arm_caps({kArmHwcapCpuid, 0ULL}) == kEmptyArm);
 
   // 2. Neoverse-N1 (`ASIMD | LSE | LRCPC | CRC32 | PMULL`)
   constexpr ArmHwcapSnapshot kNeoverseN1{kArmHwcapAsimd | kArmHwcapAtomics |
@@ -496,6 +498,8 @@ TEST(ArchDecoderTest, ArmHwcapAndLinuxRseqBoundaryMatrix) {
                                              kArmHwcapPmull,
                                          0ULL};
   constexpr RuntimeCaps kN1Caps = decode_arm_caps(kNeoverseN1);
+  constexpr std::uint64_t kN1Hwcap = kNeoverseN1.hwcap | kArmHwcapCpuid;
+  static_assert(decode_arm_caps({kN1Hwcap, kNeoverseN1.hwcap2}) == kN1Caps);
   static_assert(kN1Caps.supports(Tier::kAarch64));
   static_assert(!kN1Caps.supports(Tier::kSve2));
   static_assert(kN1Caps.has_arm_lse() && kN1Caps.has_arm_rcpc() &&
@@ -515,12 +519,14 @@ TEST(ArchDecoderTest, ArmHwcapAndLinuxRseqBoundaryMatrix) {
 
   // 4. Full ARMv9 (`ASIMD | SVE | SHA3` + `SVE2 | SVEBITPERM`) -> `sve2` true
   {
-    const RuntimeCaps v9 =
-        decode_arm_caps({kArmHwcapAsimd | kArmHwcapSve | kArmHwcapSha3,
-                         kArmHwcap2Sve2 | kArmHwcap2SveBitperm});
-    EXPECT_TRUE(v9.supports(Tier::kAarch64));
-    EXPECT_TRUE(v9.supports(Tier::kSve2));
-    EXPECT_TRUE(v9.has_sve2_bitperm());
+    constexpr std::uint64_t kHwcap =
+        kArmHwcapAsimd | kArmHwcapSve | kArmHwcapSha3;
+    constexpr std::uint64_t kHwcap2 = kArmHwcap2Sve2 | kArmHwcap2SveBitperm;
+    constexpr RuntimeCaps kV9 = decode_arm_caps({kHwcap, kHwcap2});
+    static_assert(decode_arm_caps({kHwcap | kArmHwcapCpuid, kHwcap2}) == kV9);
+    EXPECT_TRUE(kV9.supports(Tier::kAarch64));
+    EXPECT_TRUE(kV9.supports(Tier::kSve2));
+    EXPECT_TRUE(kV9.has_sve2_bitperm());
   }
 
   // 5. Linux `rseq` runtime gate matrix
