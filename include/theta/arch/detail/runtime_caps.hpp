@@ -467,7 +467,38 @@ class RuntimeCaps {
 
 namespace detail {
 
-inline std::atomic<std::uint64_t> g_runtime_caps_cache{0ULL};
+// Use compiler `__atomic_*` builtins under Clang/GCC rather than libstdc++
+// `std::atomic` (`__attribute__((__always_inline__))`), which inherits the
+// enclosing TU's `-mavx2` target features when `<atomic>` is included prior to
+// `runtime_caps.hpp` and triggers `always_inline` target-feature mismatches.
+struct RuntimeCapsCacheCell {
+#if defined(__clang__) || defined(__GNUC__)
+  std::uint64_t v{0ULL};
+
+  [[nodiscard]] THETA_FORCE_INLINE std::uint64_t load(
+      std::memory_order) const noexcept {
+    return __atomic_load_n(&v, __ATOMIC_RELAXED);
+  }
+
+  THETA_FORCE_INLINE void store(std::uint64_t x, std::memory_order) noexcept {
+    __atomic_store_n(&v, x, __ATOMIC_RELAXED);
+  }
+#else
+  std::atomic<std::uint64_t> v{0ULL};
+
+  [[nodiscard]] THETA_FORCE_INLINE std::uint64_t load(
+      std::memory_order order) const noexcept {
+    return v.load(order);
+  }
+
+  THETA_FORCE_INLINE void store(std::uint64_t x,
+                                std::memory_order order) noexcept {
+    v.store(x, order);
+  }
+#endif
+};
+
+inline constinit RuntimeCapsCacheCell g_runtime_caps_cache{};
 
 #if THETA_ARCH_X86_64
 THETA_FORCE_INLINE CpuidRegs query_cpuid(std::uint32_t leaf,
