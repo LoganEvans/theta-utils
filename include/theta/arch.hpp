@@ -10,6 +10,14 @@
 #include <theta/arch/detail/runtime_caps.hpp>
 #include <type_traits>
 
+#if THETA_ARCH_X86_64 && defined(__clang__)
+#pragma clang attribute push( \
+    __attribute__((target(THETA_X86_BASELINE_FEATURES))), apply_to = function)
+#elif THETA_ARCH_X86_64 && defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC target(THETA_X86_BASELINE_FEATURES)
+#endif
+
 namespace theta::arch {
 
 namespace detail {
@@ -376,3 +384,9 @@ inline constexpr Tier kBestIsaTier = BestIsaTag::kTier;
 }
 
 }  // namespace theta::arch
+
+#if THETA_ARCH_X86_64 && defined(__clang__)
+#pragma clang attribute pop
+#elif THETA_ARCH_X86_64 && defined(__GNUC__)
+#pragma GCC pop_options
+#endif

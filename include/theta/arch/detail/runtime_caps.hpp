@@ -29,6 +29,18 @@
 #include <intrin.h>
 #endif
 
+// Ensure pre-dispatch CPUID / XCR0 / rseq runtime probes (`init_runtime_caps`,
+// `probe_arch_runtime_caps`, `runtime_caps`) emit pure baseline x86-64 SSE2
+// instructions even when their prevailing `linkonce_odr` COMDAT is emitted from
+// an `-mavx2` / `-march=x86-64-v3` translation unit.
+#if THETA_ARCH_X86_64 && defined(__clang__)
+#pragma clang attribute push( \
+    __attribute__((target(THETA_X86_BASELINE_FEATURES))), apply_to = function)
+#elif THETA_ARCH_X86_64 && defined(__GNUC__)
+#pragma GCC push_options
+#pragma GCC target(THETA_X86_BASELINE_FEATURES)
+#endif
+
 namespace theta::arch {
 
 // Pure register/auxv snapshot types for deterministic cross-platform unit
@@ -610,3 +622,9 @@ init_runtime_caps() noexcept {
 }
 
 }  // namespace theta::arch
+
+#if THETA_ARCH_X86_64 && defined(__clang__)
+#pragma clang attribute pop
+#elif THETA_ARCH_X86_64 && defined(__GNUC__)
+#pragma GCC pop_options
+#endif

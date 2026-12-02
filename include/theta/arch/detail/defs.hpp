@@ -411,6 +411,10 @@ using ArchU8 = std::uint8_t;
 #endif
 
 // Multi-versioning target attribute support
+#define THETA_X86_BASELINE_FEATURES                               \
+  "no-sse3,no-ssse3,no-sse4.1,no-sse4.2,no-crc32,no-avx,no-avx2," \
+  "no-avx512f,no-bmi,no-bmi2,no-lzcnt,no-popcnt,no-fma,no-f16c,no-xsave"
+
 #if THETA_ARCH_X86_64 && (defined(__clang__) || defined(__GNUC__))
 #define THETA_CAN_MULTIVERSION_X86_64 1
 #define THETA_TARGET_X86_64 [[gnu::target("sse2")]]
