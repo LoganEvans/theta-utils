@@ -40,6 +40,7 @@
         test-drv = theta-utils-drv.overrideAttrs (oldAttrs: {
           cmakeBuildType = "Debug";
           doCheck = true;
+          THETA_GCC_CXX_FOR_TEST = "${pkgs.gcc}/bin/g++";
           nativeBuildInputs = (oldAttrs.nativeBuildInputs or [ ]) ++ [
             pkgs.llvmPackages_23.clang-tools
             pkgs.python3
@@ -59,6 +60,7 @@
         devShells.default = theta-utils-drv.overrideAttrs (oldAttrs: {
           cmakeBuildType = "Debug";
           doCheck = true;
+          THETA_GCC_CXX_FOR_TEST = "${pkgs.gcc}/bin/g++";
           nativeBuildInputs =
             (oldAttrs.nativeBuildInputs or [ ])
             ++ devTools.devShellPackages

@@ -4,11 +4,14 @@
 
 #pragma once
 
-#include <atomic>
-#include <cstdint>
 #include <theta/arch/detail/defs.hpp>
 
-#if THETA_TIER_LINUX_RSEQ
+#if !(defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 0))
+#include <atomic>
+#include <cstdint>
+#endif
+
+#if THETA_HAS_LINUX_RSEQ
 #include <sys/rseq.h>
 #include <sys/syscall.h>
 #include <unistd.h>
@@ -33,23 +36,17 @@
 // `probe_arch_runtime_caps`, `runtime_caps`) emit pure baseline x86-64 SSE2
 // instructions even when their prevailing `linkonce_odr` COMDAT is emitted from
 // an `-mavx2` / `-march=x86-64-v3` translation unit.
-#if THETA_ARCH_X86_64 && defined(__clang__)
-#pragma clang attribute push( \
-    __attribute__((target(THETA_X86_BASELINE_FEATURES))), apply_to = function)
-#elif THETA_ARCH_X86_64 && defined(__GNUC__)
-#pragma GCC push_options
-#pragma GCC target(THETA_X86_BASELINE_FEATURES)
-#endif
+THETA_PUSH_X86_BASELINE_TARGET
 
 namespace theta::arch {
 
 // Pure register/auxv snapshot types for deterministic cross-platform unit
 // testing of CPUID + XCR0 and Linux AArch64 HWCAP/HWCAP2 decoding.
 struct CpuidRegs {
-  std::uint32_t eax = 0;
-  std::uint32_t ebx = 0;
-  std::uint32_t ecx = 0;
-  std::uint32_t edx = 0;
+  detail::ArchU32 eax = 0;
+  detail::ArchU32 ebx = 0;
+  detail::ArchU32 ecx = 0;
+  detail::ArchU32 edx = 0;
 };
 
 struct X86CpuSnapshot {
@@ -58,97 +55,97 @@ struct X86CpuSnapshot {
   CpuidRegs leaf7_0{};
   CpuidRegs ext_leaf0{};
   CpuidRegs ext_leaf1{};
-  std::uint64_t xcr0 = 0;
+  detail::ArchU64 xcr0 = 0;
 };
 
 struct ArmHwcapSnapshot {
-  std::uint64_t hwcap = 0;
-  std::uint64_t hwcap2 = 0;
+  detail::ArchU64 hwcap = 0;
+  detail::ArchU64 hwcap2 = 0;
 };
 
 // Documented Linux AArch64 UAPI `AT_HWCAP` & `AT_HWCAP2` bit positions
 // (`arch/arm64/include/uapi/asm/hwcap.h`), independent of sysroot header age.
-inline constexpr std::uint64_t kArmHwcapFp = 1ULL << 0U;
-inline constexpr std::uint64_t kArmHwcapAsimd = 1ULL << 1U;
-inline constexpr std::uint64_t kArmHwcapPmull = 1ULL << 4U;
-inline constexpr std::uint64_t kArmHwcapCrc32 = 1ULL << 7U;
-inline constexpr std::uint64_t kArmHwcapAtomics = 1ULL << 8U;
+inline constexpr detail::ArchU64 kArmHwcapFp = 1ULL << 0U;
+inline constexpr detail::ArchU64 kArmHwcapAsimd = 1ULL << 1U;
+inline constexpr detail::ArchU64 kArmHwcapPmull = 1ULL << 4U;
+inline constexpr detail::ArchU64 kArmHwcapCrc32 = 1ULL << 7U;
+inline constexpr detail::ArchU64 kArmHwcapAtomics = 1ULL << 8U;
 // Linux emulates EL0 `MRS ID_AA64*_EL1`. Dispatch uses HWCAP/HWCAP2 only.
-inline constexpr std::uint64_t kArmHwcapCpuid = 1ULL << 11U;
-inline constexpr std::uint64_t kArmHwcapLrcpc = 1ULL << 15U;
-inline constexpr std::uint64_t kArmHwcapSha3 = 1ULL << 17U;
-inline constexpr std::uint64_t kArmHwcapSve = 1ULL << 22U;
+inline constexpr detail::ArchU64 kArmHwcapCpuid = 1ULL << 11U;
+inline constexpr detail::ArchU64 kArmHwcapLrcpc = 1ULL << 15U;
+inline constexpr detail::ArchU64 kArmHwcapSha3 = 1ULL << 17U;
+inline constexpr detail::ArchU64 kArmHwcapSve = 1ULL << 22U;
 
-inline constexpr std::uint64_t kArmHwcap2Sve2 = 1ULL << 1U;
-inline constexpr std::uint64_t kArmHwcap2SveBitperm = 1ULL << 4U;
+inline constexpr detail::ArchU64 kArmHwcap2Sve2 = 1ULL << 1U;
+inline constexpr detail::ArchU64 kArmHwcap2SveBitperm = 1ULL << 4U;
 
 // Documented Linux `enum membarrier_cmd` bit positions
 // (`include/uapi/linux/membarrier.h`).
 inline constexpr int kLinuxMembarrierCmdQuery = 0;
-inline constexpr std::uint64_t kLinuxMembarrierPrivateExpeditedMask =
+inline constexpr detail::ArchU64 kLinuxMembarrierPrivateExpeditedMask =
     (1ULL << 3U) | (1ULL << 4U) | (1ULL << 7U) | (1ULL << 8U);
 
 namespace detail {
 
-inline constexpr std::uint64_t kCapTierPortable =
-    1ULL << static_cast<std::uint8_t>(Tier::kPortable);
-inline constexpr std::uint64_t kCapTierLinuxRseq =
-    1ULL << static_cast<std::uint8_t>(Tier::kLinuxRseq);
-inline constexpr std::uint64_t kCapTierX86_64 =
-    1ULL << static_cast<std::uint8_t>(Tier::kX86_64);
-inline constexpr std::uint64_t kCapTierSse42 =
-    1ULL << static_cast<std::uint8_t>(Tier::kSse42);
-inline constexpr std::uint64_t kCapTierAvx2 =
-    1ULL << static_cast<std::uint8_t>(Tier::kAvx2);
-inline constexpr std::uint64_t kCapTierAvx512 =
-    1ULL << static_cast<std::uint8_t>(Tier::kAvx512);
-inline constexpr std::uint64_t kCapTierAarch64 =
-    1ULL << static_cast<std::uint8_t>(Tier::kAarch64);
-inline constexpr std::uint64_t kCapTierSve2 =
-    1ULL << static_cast<std::uint8_t>(Tier::kSve2);
+inline constexpr ArchU64 kCapTierPortable =
+    1ULL << static_cast<ArchU8>(Tier::kPortable);
+inline constexpr ArchU64 kCapTierLinuxRseq =
+    1ULL << static_cast<ArchU8>(Tier::kLinuxRseq);
+inline constexpr ArchU64 kCapTierX86_64 = 1ULL
+                                          << static_cast<ArchU8>(Tier::kX86_64);
+inline constexpr ArchU64 kCapTierSse42 = 1ULL
+                                         << static_cast<ArchU8>(Tier::kSse42);
+inline constexpr ArchU64 kCapTierAvx2 = 1ULL
+                                        << static_cast<ArchU8>(Tier::kAvx2);
+inline constexpr ArchU64 kCapTierAvx512 = 1ULL
+                                          << static_cast<ArchU8>(Tier::kAvx512);
+inline constexpr ArchU64 kCapTierAarch64 =
+    1ULL << static_cast<ArchU8>(Tier::kAarch64);
+inline constexpr ArchU64 kCapTierSve2 = 1ULL
+                                        << static_cast<ArchU8>(Tier::kSve2);
 
-inline constexpr std::uint64_t kCapSse2 = 1ULL << 8U;
-inline constexpr std::uint64_t kCapSsse3 = 1ULL << 9U;
-inline constexpr std::uint64_t kCapSse41 = 1ULL << 10U;
-inline constexpr std::uint64_t kCapSse42 = 1ULL << 11U;
-inline constexpr std::uint64_t kCapPopcnt = 1ULL << 12U;
-inline constexpr std::uint64_t kCapPclmul = 1ULL << 13U;
-inline constexpr std::uint64_t kCapLzcnt = 1ULL << 14U;
-inline constexpr std::uint64_t kCapBmi = 1ULL << 15U;
-inline constexpr std::uint64_t kCapBmi2 = 1ULL << 16U;
-inline constexpr std::uint64_t kCapAvx = 1ULL << 17U;
-inline constexpr std::uint64_t kCapAvx2 = 1ULL << 18U;
-inline constexpr std::uint64_t kCapAvx512F = 1ULL << 19U;
-inline constexpr std::uint64_t kCapAvx512Bw = 1ULL << 20U;
-inline constexpr std::uint64_t kCapAvx512Vl = 1ULL << 21U;
-inline constexpr std::uint64_t kCapAvx512Dq = 1ULL << 22U;
-inline constexpr std::uint64_t kCapAvx512Vbmi = 1ULL << 23U;
-inline constexpr std::uint64_t kCapAvx512Vbmi2 = 1ULL << 24U;
-inline constexpr std::uint64_t kCapVpclmulqdq = 1ULL << 25U;
-inline constexpr std::uint64_t kCapFastFsrm = 1ULL << 26U;
-inline constexpr std::uint64_t kCapX86Amd = 1ULL << 27U;
+inline constexpr ArchU64 kCapSse2 = 1ULL << 8U;
+inline constexpr ArchU64 kCapSsse3 = 1ULL << 9U;
+inline constexpr ArchU64 kCapSse41 = 1ULL << 10U;
+inline constexpr ArchU64 kCapSse42 = 1ULL << 11U;
+inline constexpr ArchU64 kCapPopcnt = 1ULL << 12U;
+inline constexpr ArchU64 kCapPclmul = 1ULL << 13U;
+inline constexpr ArchU64 kCapLzcnt = 1ULL << 14U;
+inline constexpr ArchU64 kCapBmi = 1ULL << 15U;
+inline constexpr ArchU64 kCapBmi2 = 1ULL << 16U;
+inline constexpr ArchU64 kCapAvx = 1ULL << 17U;
+inline constexpr ArchU64 kCapAvx2 = 1ULL << 18U;
+inline constexpr ArchU64 kCapAvx512F = 1ULL << 19U;
+inline constexpr ArchU64 kCapAvx512Bw = 1ULL << 20U;
+inline constexpr ArchU64 kCapAvx512Vl = 1ULL << 21U;
+inline constexpr ArchU64 kCapAvx512Dq = 1ULL << 22U;
+inline constexpr ArchU64 kCapAvx512Vbmi = 1ULL << 23U;
+inline constexpr ArchU64 kCapAvx512Vbmi2 = 1ULL << 24U;
+inline constexpr ArchU64 kCapVpclmulqdq = 1ULL << 25U;
+inline constexpr ArchU64 kCapFastFsrm = 1ULL << 26U;
+inline constexpr ArchU64 kCapX86Amd = 1ULL << 27U;
 
-inline constexpr std::uint64_t kCapNeon = 1ULL << 28U;
-inline constexpr std::uint64_t kCapArmLse = 1ULL << 29U;
-inline constexpr std::uint64_t kCapArmRcpc = 1ULL << 30U;
-inline constexpr std::uint64_t kCapArmCrc32 = 1ULL << 31U;
-inline constexpr std::uint64_t kCapArmPmull = 1ULL << 32U;
-inline constexpr std::uint64_t kCapArmSha3 = 1ULL << 33U;
-inline constexpr std::uint64_t kCapSve = 1ULL << 34U;
-inline constexpr std::uint64_t kCapSve2 = 1ULL << 35U;
-inline constexpr std::uint64_t kCapSve2Bitperm = 1ULL << 36U;
+inline constexpr ArchU64 kCapNeon = 1ULL << 28U;
+inline constexpr ArchU64 kCapArmLse = 1ULL << 29U;
+inline constexpr ArchU64 kCapArmRcpc = 1ULL << 30U;
+inline constexpr ArchU64 kCapArmCrc32 = 1ULL << 31U;
+inline constexpr ArchU64 kCapArmPmull = 1ULL << 32U;
+inline constexpr ArchU64 kCapArmSha3 = 1ULL << 33U;
+inline constexpr ArchU64 kCapSve = 1ULL << 34U;
+inline constexpr ArchU64 kCapSve2 = 1ULL << 35U;
+inline constexpr ArchU64 kCapSve2Bitperm = 1ULL << 36U;
 
-inline constexpr std::uint64_t kCapInitializedBit = 1ULL << 63U;
+inline constexpr ArchU64 kCapInitializedBit = 1ULL << 63U;
 
 }  // namespace detail
 
 class RuntimeCaps {
  public:
   constexpr RuntimeCaps() noexcept = default;
-  explicit constexpr RuntimeCaps(std::uint64_t bits) noexcept
+  explicit constexpr RuntimeCaps(detail::ArchU64 bits) noexcept
       : bits_(bits & ~detail::kCapInitializedBit) {}
 
-  [[nodiscard]] constexpr std::uint64_t raw_bits() const noexcept {
+  [[nodiscard]] constexpr detail::ArchU64 raw_bits() const noexcept {
     return bits_;
   }
 
@@ -156,7 +153,7 @@ class RuntimeCaps {
       const RuntimeCaps& other) const noexcept = default;
 
   [[nodiscard]] constexpr bool supports(Tier tier) const noexcept {
-    const auto idx = static_cast<std::uint8_t>(tier);
+    const auto idx = static_cast<detail::ArchU8>(tier);
     return (idx < 8U) && ((bits_ & (1ULL << idx)) != 0ULL);
   }
 
@@ -257,7 +254,7 @@ class RuntimeCaps {
   }
 
  private:
-  std::uint64_t bits_ = detail::kCapTierPortable;
+  detail::ArchU64 bits_ = detail::kCapTierPortable;
 };
 
 // Pure `constexpr` x86-64 CPUID + XCR0 decoder enforcing leaf bounds and OS
@@ -265,9 +262,9 @@ class RuntimeCaps {
 // with disabled YMM/ZMM context switching.
 [[nodiscard]] constexpr RuntimeCaps decode_x86_caps(
     const X86CpuSnapshot& snap) noexcept {
-  std::uint64_t bits = detail::kCapTierPortable;
+  detail::ArchU64 bits = detail::kCapTierPortable;
 
-  const std::uint32_t max_basic = snap.leaf0.eax;
+  const detail::ArchU32 max_basic = snap.leaf0.eax;
   // "AuthenticAMD": EBX="Auth" (0x68747541), EDX="enti" (0x69746E65),
   // ECX="cAMD" (0x444D4163).
   const bool is_amd = (snap.leaf0.ebx == 0x68747541U) &&
@@ -400,7 +397,7 @@ class RuntimeCaps {
 // Pure `constexpr` Linux AArch64 `AT_HWCAP` / `AT_HWCAP2` decoder.
 [[nodiscard]] constexpr RuntimeCaps decode_arm_caps(
     const ArmHwcapSnapshot& snap) noexcept {
-  std::uint64_t bits = detail::kCapTierPortable;
+  detail::ArchU64 bits = detail::kCapTierPortable;
 
   const bool asimd = (snap.hwcap & kArmHwcapAsimd) != 0ULL;
   const bool pmull = (snap.hwcap & kArmHwcapPmull) != 0ULL;
@@ -447,23 +444,38 @@ class RuntimeCaps {
   return RuntimeCaps{bits};
 }
 
-// Pure `constexpr` Linux `linux_rseq` eligibility check: requires compile-time
-// `<sys/rseq.h>`, TSan disabled, active glibc TLS `rseq` area (`rseq_size >
-// 0`), and kernel support for private-expedited (+ rseq) `SYS_membarrier`.
-[[nodiscard]] constexpr bool decode_linux_rseq_caps(
-    std::uint32_t rseq_size, std::int64_t membarrier_query_mask,
-    bool tsan_enabled = kTsanEnabled,
-    bool has_compile_time_rseq = kHasLinuxRseq) noexcept {
+namespace detail {
+
+[[nodiscard]] constexpr bool decode_linux_rseq_caps_impl(
+    ArchU32 rseq_size, ArchI64 membarrier_query_mask, bool tsan_enabled,
+    bool has_compile_time_rseq) noexcept {
   if (tsan_enabled || !has_compile_time_rseq) {
     return false;
   }
   if (rseq_size == 0U || membarrier_query_mask < 0) {
     return false;
   }
-  const auto mask_u64 = static_cast<std::uint64_t>(membarrier_query_mask);
+  const auto mask_u64 = static_cast<ArchU64>(membarrier_query_mask);
   return (mask_u64 & kLinuxMembarrierPrivateExpeditedMask) ==
          kLinuxMembarrierPrivateExpeditedMask;
 }
+
+}  // namespace detail
+
+inline namespace THETA_ARCH_TRAITS_CT_NS {
+
+// Pure `constexpr` Linux `linux_rseq` eligibility check: requires compile-time
+// `<sys/rseq.h>`, TSan disabled, active glibc TLS `rseq` area (`rseq_size >
+// 0`), and kernel support for private-expedited (+ rseq) `SYS_membarrier`.
+[[nodiscard]] constexpr bool decode_linux_rseq_caps(
+    detail::ArchU32 rseq_size, detail::ArchI64 membarrier_query_mask,
+    bool tsan_enabled = kTsanEnabled,
+    bool has_compile_time_rseq = kHasLinuxRseq) noexcept {
+  return detail::decode_linux_rseq_caps_impl(
+      rseq_size, membarrier_query_mask, tsan_enabled, has_compile_time_rseq);
+}
+
+}  // namespace THETA_ARCH_TRAITS_CT_NS
 
 namespace detail {
 
@@ -473,36 +485,41 @@ namespace detail {
 // `runtime_caps.hpp` and triggers `always_inline` target-feature mismatches.
 struct RuntimeCapsCacheCell {
 #if defined(__clang__) || defined(__GNUC__)
-  std::uint64_t v{0ULL};
+  ArchU64 v{0ULL};
 
-  [[nodiscard]] THETA_FORCE_INLINE std::uint64_t load(
-      std::memory_order) const noexcept {
+  [[nodiscard]] inline ArchU64 load_relaxed() const noexcept {
     return __atomic_load_n(&v, __ATOMIC_RELAXED);
   }
 
-  THETA_FORCE_INLINE void store(std::uint64_t x, std::memory_order) noexcept {
+  inline void store_relaxed(ArchU64 x) noexcept {
     __atomic_store_n(&v, x, __ATOMIC_RELAXED);
   }
 #else
-  std::atomic<std::uint64_t> v{0ULL};
+  std::atomic<ArchU64> v{0ULL};
 
-  [[nodiscard]] THETA_FORCE_INLINE std::uint64_t load(
-      std::memory_order order) const noexcept {
-    return v.load(order);
+  [[nodiscard]] inline ArchU64 load_relaxed() const noexcept {
+    return v.load(std::memory_order_relaxed);
   }
 
-  THETA_FORCE_INLINE void store(std::uint64_t x,
-                                std::memory_order order) noexcept {
-    v.store(x, order);
+  inline void store_relaxed(ArchU64 x) noexcept {
+    v.store(x, std::memory_order_relaxed);
   }
 #endif
 };
 
 inline constinit RuntimeCapsCacheCell g_runtime_caps_cache{};
 
+// Non-Linux AArch64 fallback (e.g. Darwin / freestanding without Linux
+// `getauxval`): report only the mandatory ARMv8.0-A architectural FP+ASIMD
+// baseline so `probe_arch_runtime_caps()` stays 100% TU-flag-invariant across
+// mixed `-march=armv8-a` and `-march=armv9-a+sha3` translation units and never
+// claims SVE2 on an ARMv8 host.
+[[nodiscard]] constexpr RuntimeCaps fallback_non_linux_arm_caps() noexcept {
+  return decode_arm_caps({kArmHwcapFp | kArmHwcapAsimd, 0ULL});
+}
+
 #if THETA_ARCH_X86_64
-THETA_FORCE_INLINE CpuidRegs query_cpuid(std::uint32_t leaf,
-                                         std::uint32_t subleaf = 0U) noexcept {
+inline CpuidRegs query_cpuid(ArchU32 leaf, ArchU32 subleaf = 0U) noexcept {
   CpuidRegs r{};
 #if defined(__clang__) || defined(__GNUC__)
   // WHY ASM: (b) Query x86-64 `cpuid` directly without pulling `<cpuid.h>`'s
@@ -513,23 +530,23 @@ THETA_FORCE_INLINE CpuidRegs query_cpuid(std::uint32_t leaf,
 #elif defined(_MSC_VER)
   int regs[4] = {0, 0, 0, 0};
   __cpuidex(regs, static_cast<int>(leaf), static_cast<int>(subleaf));
-  r.eax = static_cast<std::uint32_t>(regs[0]);
-  r.ebx = static_cast<std::uint32_t>(regs[1]);
-  r.ecx = static_cast<std::uint32_t>(regs[2]);
-  r.edx = static_cast<std::uint32_t>(regs[3]);
+  r.eax = static_cast<ArchU32>(regs[0]);
+  r.ebx = static_cast<ArchU32>(regs[1]);
+  r.ecx = static_cast<ArchU32>(regs[2]);
+  r.edx = static_cast<ArchU32>(regs[3]);
 #endif
   return r;
 }
 
-THETA_FORCE_INLINE std::uint64_t query_xcr0() noexcept {
+inline ArchU64 query_xcr0() noexcept {
 #if defined(__clang__) || defined(__GNUC__)
-  std::uint32_t lo = 0U;
-  std::uint32_t hi = 0U;
+  ArchU32 lo = 0U;  // NOLINT(misc-const-correctness)
+  ArchU32 hi = 0U;  // NOLINT(misc-const-correctness)
   // WHY ASM: (b) Read `XCR0` via `xgetbv(0)` on baseline `-march=x86-64` builds
   // without requiring `-mxsave` or pulling `<immintrin.h>` into
   // `<theta/arch.hpp>`.
   asm("xgetbv" : "=a"(lo), "=d"(hi) : "c"(0U));
-  return (static_cast<std::uint64_t>(hi) << 32U) | lo;
+  return (static_cast<ArchU64>(hi) << 32U) | lo;
 #elif defined(_MSC_VER)
   return _xgetbv(0U);
 #else
@@ -557,7 +574,8 @@ THETA_FORCE_INLINE std::uint64_t query_xcr0() noexcept {
 }
 #elif THETA_ARCH_AARCH64
 [[nodiscard]] inline RuntimeCaps probe_arch_runtime_caps() noexcept {
-#if THETA_OS_LINUX && __has_include(<sys/auxv.h>)
+#if THETA_OS_LINUX && __has_include(<sys/auxv.h>) && \
+    !(defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 0))
   const int saved_errno = errno;
 #if defined(AT_HWCAP)
   constexpr unsigned long kAtHwcap = AT_HWCAP;
@@ -570,42 +588,12 @@ THETA_FORCE_INLINE std::uint64_t query_xcr0() noexcept {
   constexpr unsigned long kAtHwcap2 = 26UL;
 #endif
   ArmHwcapSnapshot snap{};
-  snap.hwcap = static_cast<std::uint64_t>(::getauxval(kAtHwcap));
-  snap.hwcap2 = static_cast<std::uint64_t>(::getauxval(kAtHwcap2));
+  snap.hwcap = static_cast<ArchU64>(::getauxval(kAtHwcap));
+  snap.hwcap2 = static_cast<ArchU64>(::getauxval(kAtHwcap2));
   errno = saved_errno;
   return decode_arm_caps(snap);
 #else
-  // Non-Linux AArch64 (e.g. Apple Silicon Darwin): derive from static target
-  // macros so `aarch64` NEON baseline reports supported without Linux auxv.
-  ArmHwcapSnapshot snap{};
-  if constexpr (kHasNeon) {
-    snap.hwcap |= kArmHwcapAsimd;
-  }
-  if constexpr (kHasArmLse) {
-    snap.hwcap |= kArmHwcapAtomics;
-  }
-  if constexpr (kHasArmRcpc) {
-    snap.hwcap |= kArmHwcapLrcpc;
-  }
-  if constexpr (kHasArmCrc32) {
-    snap.hwcap |= kArmHwcapCrc32;
-  }
-  if constexpr (kHasArmPmull) {
-    snap.hwcap |= kArmHwcapPmull;
-  }
-  if constexpr (kHasArmSha3) {
-    snap.hwcap |= kArmHwcapSha3;
-  }
-  if constexpr (kHasSve) {
-    snap.hwcap |= kArmHwcapSve;
-  }
-  if constexpr (kHasSve2) {
-    snap.hwcap2 |= kArmHwcap2Sve2;
-  }
-  if constexpr (kHasSve2Bitperm) {
-    snap.hwcap2 |= kArmHwcap2SveBitperm;
-  }
-  return decode_arm_caps(snap);
+  return fallback_non_linux_arm_caps();
 #endif
 }
 #else
@@ -614,38 +602,49 @@ THETA_FORCE_INLINE std::uint64_t query_xcr0() noexcept {
 }
 #endif
 
+#if THETA_HAS_LINUX_RSEQ && (defined(__clang__) || defined(__GNUC__)) && \
+    defined(__ELF__)
+extern "C"
+    __attribute__((weak)) void theta_tsan_init_probe() __asm__("__tsan_init");
+#endif
+
 [[nodiscard]] inline bool probe_linux_rseq_runtime() noexcept {
-#if THETA_TIER_LINUX_RSEQ && defined(SYS_membarrier)
-  const std::uint32_t rseq_sz = __rseq_size;
+#if THETA_HAS_LINUX_RSEQ && defined(SYS_membarrier) && \
+    !(defined(__STDC_HOSTED__) && (__STDC_HOSTED__ == 0))
+#if (defined(__clang__) || defined(__GNUC__)) && defined(__ELF__)
+  if (reinterpret_cast<ArchUintptr>(&theta_tsan_init_probe) != 0U) {
+    return false;
+  }
+#endif
+  const ArchU32 rseq_sz = __rseq_size;
   if (rseq_sz == 0U) {
     return false;
   }
   const int saved_errno = errno;
-  const auto mask = static_cast<std::int64_t>(
+  const auto mask = static_cast<ArchI64>(
       ::syscall(SYS_membarrier, kLinuxMembarrierCmdQuery, 0, 0));
   errno = saved_errno;
-  return decode_linux_rseq_caps(rseq_sz, mask, false, true);
+  return decode_linux_rseq_caps_impl(rseq_sz, mask, /*tsan_enabled=*/false,
+                                     /*has_compile_time_rseq=*/true);
 #else
   return false;
 #endif
 }
 
-[[nodiscard]] inline THETA_COLD_NOINLINE std::uint64_t
-init_runtime_caps() noexcept {
-  std::uint64_t bits = probe_arch_runtime_caps().raw_bits();
+[[nodiscard]] inline THETA_COLD_NOINLINE ArchU64 init_runtime_caps() noexcept {
+  ArchU64 bits = probe_arch_runtime_caps().raw_bits();
   if (probe_linux_rseq_runtime()) {
     bits |= kCapTierLinuxRseq;
   }
-  const std::uint64_t cached = bits | kCapInitializedBit;
-  g_runtime_caps_cache.store(cached, std::memory_order_relaxed);
+  const ArchU64 cached = bits | kCapInitializedBit;
+  g_runtime_caps_cache.store_relaxed(cached);
   return cached;
 }
 
 }  // namespace detail
 
-[[nodiscard]] THETA_FORCE_INLINE RuntimeCaps runtime_caps() noexcept {
-  std::uint64_t cached =
-      detail::g_runtime_caps_cache.load(std::memory_order_relaxed);
+[[nodiscard]] THETA_BASELINE_HOT_INLINE RuntimeCaps runtime_caps() noexcept {
+  detail::ArchU64 cached = detail::g_runtime_caps_cache.load_relaxed();
   if (cached == 0ULL) [[unlikely]] {
     cached = detail::init_runtime_caps();
   }
@@ -654,8 +653,4 @@ init_runtime_caps() noexcept {
 
 }  // namespace theta::arch
 
-#if THETA_ARCH_X86_64 && defined(__clang__)
-#pragma clang attribute pop
-#elif THETA_ARCH_X86_64 && defined(__GNUC__)
-#pragma GCC pop_options
-#endif
+THETA_POP_X86_BASELINE_TARGET

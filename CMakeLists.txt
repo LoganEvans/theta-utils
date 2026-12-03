@@ -139,6 +139,77 @@ if(BUILD_TESTING)
     NAME ThetaHealthCheckAdversarialSuite
     COMMAND bash "${CMAKE_CURRENT_SOURCE_DIR}/tests/health_check_test.sh"
             "${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CXX_COMPILER}")
+
+  if(NOT THETA_ENABLE_MSAN)
+    add_executable(arch_mixed_flags_odr_test tests/mixed_flags_odr_test.cpp
+                                             tests/mixed_flags_odr_avx2.cpp)
+    target_link_libraries(arch_mixed_flags_odr_test PRIVATE theta::theta-utils
+                                                            GTest::gtest_main)
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$")
+      set_source_files_properties(
+        tests/mixed_flags_odr_test.cpp
+        PROPERTIES
+          COMPILE_OPTIONS
+          "-O3;-march=x86-64;-mno-sse3;-mno-ssse3;-mno-sse4.1;-mno-sse4.2;-mno-avx;-mno-avx2;-mno-avx512f;-mno-bmi;-mno-bmi2;-mno-lzcnt;-mno-popcnt;-mno-pclmul"
+      )
+      set_source_files_properties(
+        tests/mixed_flags_odr_avx2.cpp
+        PROPERTIES
+          COMPILE_OPTIONS
+          "-O3;-march=x86-64;-mavx2;-mbmi;-mbmi2;-mlzcnt;-mpopcnt;-mpclmul;-msse4.2;-mno-avx512f"
+      )
+    endif()
+    gtest_discover_tests(arch_mixed_flags_odr_test)
+  endif()
+
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux"
+     AND CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|AMD64)$"
+     AND NOT THETA_ENABLE_ASAN
+     AND NOT THETA_ENABLE_UBSAN
+     AND NOT THETA_ENABLE_TSAN
+     AND NOT THETA_ENABLE_MSAN)
+    find_package(
+      Python3
+      COMPONENTS Interpreter
+      REQUIRED)
+    if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+      set(_theta_clangxx_bin "${CMAKE_CXX_COMPILER}")
+    else()
+      find_program(_theta_clangxx_bin clang++)
+    endif()
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+      set(_theta_gxx_bin "${CMAKE_CXX_COMPILER}")
+    elseif(DEFINED THETA_GCC_CXX_FOR_TEST AND NOT "${THETA_GCC_CXX_FOR_TEST}"
+                                              STREQUAL "")
+      set(_theta_gxx_bin "${THETA_GCC_CXX_FOR_TEST}")
+    elseif(DEFINED ENV{THETA_GCC_CXX_FOR_TEST}
+           AND NOT "$ENV{THETA_GCC_CXX_FOR_TEST}" STREQUAL "")
+      set(_theta_gxx_bin "$ENV{THETA_GCC_CXX_FOR_TEST}")
+    else()
+      find_program(_theta_gxx_bin g++)
+    endif()
+
+    add_test(
+      NAME ArchClangMixedFlagsAndApxAudit
+      COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_mixed_flags_odr.py" --mode
+        clang "--compiler=${_theta_clangxx_bin}"
+        "--src-dir=${CMAKE_CURRENT_SOURCE_DIR}"
+        "--bin-dir=${CMAKE_CURRENT_BINARY_DIR}/clang_mixed_odr_check")
+    set_tests_properties(ArchClangMixedFlagsAndApxAudit
+                         PROPERTIES SKIP_RETURN_CODE 77)
+
+    add_test(
+      NAME ArchGccMixedFlagsLtoOdrCheck
+      COMMAND
+        "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_mixed_flags_odr.py" --mode gcc
+        "--compiler=${_theta_gxx_bin}" "--src-dir=${CMAKE_CURRENT_SOURCE_DIR}"
+        "--bin-dir=${CMAKE_CURRENT_BINARY_DIR}/gcc_mixed_odr_check")
+    set_tests_properties(ArchGccMixedFlagsLtoOdrCheck
+                         PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
 endif()
 
 theta_install_package(

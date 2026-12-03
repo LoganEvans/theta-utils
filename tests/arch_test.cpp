@@ -25,6 +25,17 @@
 #include <sys/rseq.h>
 #endif
 
+#if THETA_TSAN_ENABLED
+static_assert(!theta::arch::linux_rseq::kCanMultiversion);
+static_assert(!theta::arch::linux_rseq::can_multiversion());
+static_assert(!theta::arch::can_multiversion(theta::arch::Tier::kLinuxRseq));
+static_assert(theta::arch::linux_rseq::Tag::kCanMultiversion ==
+              (THETA_HAS_LINUX_RSEQ != 0));
+#else
+static_assert(theta::arch::linux_rseq::kCanMultiversion ==
+              theta::arch::linux_rseq::Tag::kCanMultiversion);
+#endif
+
 // Verify that downstream libraries can freely reopen all 8 canonical
 // `theta::arch::<grouping>` namespaces to expose explicit backend tiers.
 namespace theta::arch::portable {
@@ -193,6 +204,14 @@ TEST(ArchTraitsTest, SanitizerTraitsMatchCompilerFlags) {
 // 2. Canonical `theta::arch::<grouping>` Invariants & Runtime Coherence
 // ============================================================================
 
+struct CustomUnsupportedTag {
+  static constexpr Tier kTier = Tier::kPortable;
+  static constexpr std::string_view kName = "custom_unsupported";
+  static constexpr bool kCompileTimeSupported = false;
+  static constexpr bool kCanMultiversion = false;
+  [[nodiscard]] static constexpr bool supported() noexcept { return false; }
+};
+
 TEST(ArchGroupingsTest,
      AllEightCanonicalGroupingsSatisfyConceptAndImplication) {
   static_assert(TierTag<portable::Tag>);
@@ -284,7 +303,14 @@ TEST(ArchGroupingsTest,
   // Verify custom priority subset selection
   using CustomSubsetTag = SelectCompileTimeTier<avx512::Tag, avx2::Tag,
                                                 aarch64::Tag, portable::Tag>;
-  static_assert(CustomSubsetTag::kCompileTimeSupported);
+  static_assert(compile_time_supported<CustomSubsetTag>());
+
+  static_assert(TierTag<CustomUnsupportedTag>);
+  static_assert(!compile_time_supported<CustomUnsupportedTag>());
+  static_assert(
+      std::is_same_v<SelectCompileTimeTier<CustomUnsupportedTag, portable::Tag>,
+                     portable::Tag>);
+
   const Tier best_custom = select_runtime_tier<avx512::Tag, avx2::Tag,
                                                aarch64::Tag, portable::Tag>();
   EXPECT_TRUE(runtime_supported(best_custom));
@@ -303,7 +329,7 @@ TEST(ArchGroupingsTest, RuntimeCapsProbeIsThreadSafeAndPreservesErrno) {
   for (int t = 0; t < 8; ++t) {
     workers.emplace_back([expected]() {
       for (int i = 0; i < 64; ++i) {
-        detail::g_runtime_caps_cache.store(0ULL, std::memory_order_relaxed);
+        detail::g_runtime_caps_cache.store_relaxed(0ULL);
         const RuntimeCaps got = runtime_caps();
         EXPECT_EQ(got, expected);
       }

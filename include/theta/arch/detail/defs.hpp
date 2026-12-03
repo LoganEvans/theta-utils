@@ -10,6 +10,10 @@
 namespace theta::arch::detail {
 using ArchSize = ::size_t;
 using ArchU8 = ::uint8_t;
+using ArchU32 = ::uint32_t;
+using ArchU64 = ::uint64_t;
+using ArchI64 = ::int64_t;
+using ArchUintptr = ::uintptr_t;
 }  // namespace theta::arch::detail
 #else
 #include <cstddef>
@@ -17,6 +21,10 @@ using ArchU8 = ::uint8_t;
 namespace theta::arch::detail {
 using ArchSize = std::size_t;
 using ArchU8 = std::uint8_t;
+using ArchU32 = std::uint32_t;
+using ArchU64 = std::uint64_t;
+using ArchI64 = std::int64_t;
+using ArchUintptr = std::uintptr_t;
 }  // namespace theta::arch::detail
 #endif
 
@@ -411,9 +419,103 @@ using ArchU8 = std::uint8_t;
 #endif
 
 // Multi-versioning target attribute support
-#define THETA_X86_BASELINE_FEATURES                               \
-  "no-sse3,no-ssse3,no-sse4.1,no-sse4.2,no-crc32,no-avx,no-avx2," \
-  "no-avx512f,no-bmi,no-bmi2,no-lzcnt,no-popcnt,no-fma,no-f16c,no-xsave"
+// clang-format off
+// Single-source baseline feature lists. The fragments below are composed per
+// compiler and stringized via `#__VA_ARGS__`, so they contain ZERO whitespace:
+// no space after commas and continuation lines start at column 0 (stringizing
+// would otherwise emit `", "`, which Clang's `target(...)` attribute rejects
+// with `-Wignored-attributes`). Single-token per-compiler deltas are spelled
+// inline at their composition site so no macro replacement list is a bare
+// `no-xyz` expression (`bugprone-macro-parentheses`).
+#define THETA_DETAIL_STR_IMPL(...) #__VA_ARGS__
+#define THETA_DETAIL_STR(...) THETA_DETAIL_STR_IMPL(__VA_ARGS__)
+#define THETA_DETAIL_DO_PRAGMA_IMPL(...) _Pragma(#__VA_ARGS__)
+#define THETA_DETAIL_DO_PRAGMA(...) THETA_DETAIL_DO_PRAGMA_IMPL(__VA_ARGS__)
+
+// Shared by every C++23-capable Clang (17+) and GCC (11+) branch; restricted
+// strictly to long-standing LLVM <= 12 / GCC <= 11 feature names.
+#define THETA_DETAIL_X86_BASE_CORE \
+no-sse3,no-ssse3,no-sse4.1,no-sse4.2,no-sse4a,no-crc32,no-pclmul,no-aes,\
+no-vaes,no-vpclmulqdq,no-gfni,no-sha,no-kl,no-widekl,no-amx-tile,no-amx-int8,\
+no-amx-bf16,no-avx,no-avx2,no-avx512f,no-fma,no-fma4,no-xop,\
+no-f16c,no-shstk,no-rdrnd,no-rdseed,no-prfchw,no-rdpid,no-waitpkg,\
+no-clflushopt,no-clwb,no-cldemote,no-movdiri,no-movdir64b,no-enqcmd,\
+no-serialize,no-tsxldtrk,no-uintr,no-bmi,no-bmi2,no-lzcnt,no-popcnt,no-tbm,\
+no-xsave,no-movbe,no-adx,no-cx16,no-sahf,no-fsgsbase,no-xsaveopt,no-xsavec,\
+no-xsaves,no-rtm,no-pku,no-lwp,no-mwaitx,no-clzero,no-wbnoinvd,no-ptwrite
+
+// Shared additions for Clang 19+ and GCC 15+:
+#define THETA_DETAIL_X86_BASE_EXT19 \
+no-sha512,no-sm3,no-sm4,no-amx-fp16,no-amx-complex,no-avx512cd,no-avx512dq,\
+no-avx512bw,no-avx512vl,no-avx512ifma,no-avx512vbmi,no-avx512vbmi2,\
+no-avx512vnni,no-avx512bitalg,no-avx512vpopcntdq,no-avx512bf16,\
+no-avx512vp2intersect,no-avx512fp16,no-avxvnni,no-avxvnniint8,no-avxvnniint16,\
+no-avxifma,no-avxneconvert,no-cmpccxadd,no-raoint,no-usermsr,no-prefetchi,\
+no-hreset,no-sgx,no-pconfig
+
+// Shared Diamond Rapids / MOVRS additions for Clang 21+ and GCC 15+:
+#define THETA_DETAIL_X86_BASE_EXT21 \
+no-amx-fp8,no-amx-movrs,no-amx-avx512,no-movrs
+
+// Shared unsuffixed AVX10 / APX umbrella additions for Clang 22+ and GCC 15+:
+#define THETA_DETAIL_X86_BASE_MODERN_COMMON \
+THETA_DETAIL_X86_BASE_EXT19,THETA_DETAIL_X86_BASE_EXT21,\
+no-avx10.1,no-avx10.2,no-apxf
+
+// Per-compiler deltas:
+#define THETA_DETAIL_X86_CLANG19_DELTA \
+no-invpcid,no-rdpru,no-egpr,no-ndd,no-ccmp,no-nf,no-cf,no-zu,no-push2pop2,no-ppx
+#define THETA_DETAIL_X86_CLANG21_AVX10_AMX \
+no-avx10.1-256,no-avx10.1-512,no-avx10.2-256,no-avx10.2-512,\
+no-amx-tf32,no-amx-transpose
+#define THETA_DETAIL_X86_CLANG22_DELTA \
+THETA_DETAIL_X86_CLANG19_DELTA,no-jmpabs,no-avx512bmm
+#define THETA_DETAIL_X86_GCC_BASE_DELTA no-abm,no-hle,no-3dnow,no-3dnowa
+#define THETA_DETAIL_X86_GCC15_PLUS_DELTA no-amx-tf32,no-mwait
+
+#define THETA_DETAIL_X86_CLANG_PUSH(...) THETA_DETAIL_DO_PRAGMA(clang attribute push(__attribute__((target(THETA_DETAIL_STR(arch=x86-64,__VA_ARGS__)))), apply_to = function))
+#define THETA_DETAIL_X86_GCC_PUSH(...) _Pragma("GCC push_options") THETA_DETAIL_DO_PRAGMA(GCC target(THETA_DETAIL_STR(arch=x86-64,__VA_ARGS__)))
+
+// Toolchain target-attribute exceptions documented for exhaustiveness gates:
+// - Clang 23 lists `avx5124fmaps` and `avx5124vnniw` in `X86TargetParser.def`
+//   as deprecated Knights Mill aliases, rejects `no-avx5124fmaps` /
+//   `no-avx5124vnniw` in `__attribute__((target(...)))`, and ignores them as
+//   backend codegen toggles. Clang 21 uses `-256`/`-512` AVX10 target-attr
+//   tokens plus `no-movrs`, while Clang 19 uses `no-avx10.1-256,no-avx10.1-512`
+//   (preventing `+avx512f` / `+avx10.1-*` feature-combination conflicts);
+//   Clang < 19 predates AVX10/MOVRS and uses the legacy core list.
+// - GCC 15/16 reject `no-rdpru` in `#pragma GCC target(...)` (reset via
+//   `arch=x86-64`), while accepting `no-amx-tf32,no-mwait` (and GCC 15-only
+//   `no-amx-transpose`, which GCC 16 removed after Intel dropped AMX-TRANSPOSE).
+//   Inside `THETA_PUSH_X86_BASELINE_TARGET`, `THETA_BASELINE_HOT_INLINE` uses
+//   `always_inline` on GCC (bypassing `ix86_can_inline_p`'s `arch`/`tune`
+//   equality check while preserving subset-ISA compatibility) and `inline` on
+//   Clang (avoiding Clang's `arch=x86-64` `always_inline` `cmov` diagnostic).
+#if THETA_ARCH_X86_64 && defined(__clang__)
+#if __clang_major__ >= 22
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_CLANG_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_BASE_MODERN_COMMON,THETA_DETAIL_X86_CLANG22_DELTA)
+#elif __clang_major__ == 21
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_CLANG_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_BASE_EXT19,THETA_DETAIL_X86_BASE_EXT21,THETA_DETAIL_X86_CLANG19_DELTA,THETA_DETAIL_X86_CLANG21_AVX10_AMX)
+#elif __clang_major__ >= 19
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_CLANG_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_BASE_EXT19,THETA_DETAIL_X86_CLANG19_DELTA,no-avx10.1-256,no-avx10.1-512)
+#else
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_CLANG_PUSH(THETA_DETAIL_X86_BASE_CORE,no-invpcid)
+#endif
+#define THETA_POP_X86_BASELINE_TARGET _Pragma("clang attribute pop")
+#elif THETA_ARCH_X86_64 && defined(__GNUC__)
+#if __GNUC__ >= 16
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_GCC_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_BASE_MODERN_COMMON,THETA_DETAIL_X86_GCC_BASE_DELTA,THETA_DETAIL_X86_GCC15_PLUS_DELTA)
+#elif __GNUC__ == 15
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_GCC_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_BASE_MODERN_COMMON,THETA_DETAIL_X86_GCC_BASE_DELTA,THETA_DETAIL_X86_GCC15_PLUS_DELTA,no-amx-transpose)
+#else
+#define THETA_PUSH_X86_BASELINE_TARGET THETA_DETAIL_X86_GCC_PUSH(THETA_DETAIL_X86_BASE_CORE,THETA_DETAIL_X86_GCC_BASE_DELTA)
+#endif
+#define THETA_POP_X86_BASELINE_TARGET _Pragma("GCC pop_options")
+#else
+#define THETA_PUSH_X86_BASELINE_TARGET
+#define THETA_POP_X86_BASELINE_TARGET
+#endif
+// clang-format on
 
 #if THETA_ARCH_X86_64 && (defined(__clang__) || defined(__GNUC__))
 #define THETA_CAN_MULTIVERSION_X86_64 1
@@ -510,6 +612,59 @@ using ArchU8 = std::uint8_t;
 #endif
 #endif
 
+// Per-TU inline-namespace token helpers so compile-time capability constants
+// and `SelectCompileTimeTier` preserve external linkage (`[basic.link]` — zero
+// TU-local exposure) while placing TUs with distinct target flags into
+// disjoint inline namespaces (`[basic.def.odr]` / `[temp.over.link]`).
+#define THETA_DETAIL_CAT2_IMPL(a, b) a##b
+#define THETA_DETAIL_CAT2(a, b) THETA_DETAIL_CAT2_IMPL(a, b)
+#define THETA_PORTABLE_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_PORTABLE)
+#define THETA_LINUX_RSEQ_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_LINUX_RSEQ)
+#define THETA_X86_64_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_X86_64)
+#define THETA_SSE42_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_SSE42)
+#define THETA_AVX2_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_AVX2)
+#define THETA_AVX512_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_AVX512)
+#define THETA_AARCH64_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_AARCH64)
+#define THETA_SVE2_CT_NS THETA_DETAIL_CAT2(ct_, THETA_TIER_SVE2)
+#define THETA_DETAIL_TIER_CFG_IMPL(p, r, x, s4, a2, a5, arm, sv2) \
+  ct_##p##r##x##s4##a2##a5##arm##sv2
+#define THETA_DETAIL_TIER_CFG_NS(p, r, x, s4, a2, a5, arm, sv2) \
+  THETA_DETAIL_TIER_CFG_IMPL(p, r, x, s4, a2, a5, arm, sv2)
+#define THETA_ARCH_CT_NS                                               \
+  THETA_DETAIL_TIER_CFG_NS(THETA_TIER_PORTABLE, THETA_TIER_LINUX_RSEQ, \
+                           THETA_TIER_X86_64, THETA_TIER_SSE42,        \
+                           THETA_TIER_AVX2, THETA_TIER_AVX512,         \
+                           THETA_TIER_AARCH64, THETA_TIER_SVE2)
+
+#define THETA_DETAIL_TRAITS_NS_IMPL(                                           \
+    srz, tsan, asan, hwasan, msan, ubsan, s2, ss3, s41, s42, pop, pcl, lz, b1, \
+    b2, avx, a2, f, bw, vl, dq, vb1, vb2, vp, neon, lse, rcpc, crc, pm, sha3,  \
+    sve, sve2, bp, rz, evex, amd, dp, fsrm)                                    \
+  traits_##srz##tsan##asan##hwasan##msan##ubsan##s2##ss3##s41##s42##pop##pcl##lz##b1##b2##avx##a2##f##bw##vl##dq##vb1##vb2##vp##neon##lse##rcpc##crc##pm##sha3##sve##sve2##bp##rz##evex##amd##dp##fsrm
+#define THETA_DETAIL_TRAITS_NS(srz, tsan, asan, hwasan, msan, ubsan, s2, ss3,  \
+                               s41, s42, pop, pcl, lz, b1, b2, avx, a2, f, bw, \
+                               vl, dq, vb1, vb2, vp, neon, lse, rcpc, crc, pm, \
+                               sha3, sve, sve2, bp, rz, evex, amd, dp, fsrm)   \
+  THETA_DETAIL_TRAITS_NS_IMPL(srz, tsan, asan, hwasan, msan, ubsan, s2, ss3,   \
+                              s41, s42, pop, pcl, lz, b1, b2, avx, a2, f, bw,  \
+                              vl, dq, vb1, vb2, vp, neon, lse, rcpc, crc, pm,  \
+                              sha3, sve, sve2, bp, rz, evex, amd, dp, fsrm)
+#define THETA_ARCH_TRAITS_CT_NS                                                \
+  THETA_DETAIL_TRAITS_NS(                                                      \
+      THETA_HAS_SYSV_RED_ZONE, THETA_TSAN_ENABLED, THETA_ASAN_ENABLED,         \
+      THETA_HWASAN_ENABLED, THETA_MSAN_ENABLED, THETA_UBSAN_ENABLED,           \
+      THETA_SIMD_SSE2, THETA_SIMD_SSSE3, THETA_SIMD_SSE4_1, THETA_SIMD_SSE4_2, \
+      THETA_ARCH_X86_POPCNT, THETA_ARCH_X86_PCLMUL, THETA_ARCH_X86_LZCNT,      \
+      THETA_ARCH_X86_BMI, THETA_ARCH_X86_BMI2, THETA_SIMD_AVX,                 \
+      THETA_SIMD_AVX2, THETA_SIMD_AVX512F, THETA_SIMD_AVX512BW,                \
+      THETA_SIMD_AVX512VL, THETA_SIMD_AVX512DQ, THETA_SIMD_AVX512VBMI,         \
+      THETA_SIMD_AVX512VBMI2, THETA_ARCH_X86_VPCLMULQDQ, THETA_SIMD_NEON,      \
+      THETA_ARM_HAS_LSE, THETA_ARM_HAS_RCPC, THETA_ARM_HAS_CRC32,              \
+      THETA_ARM_HAS_PMULL, THETA_ARM_HAS_SHA3, THETA_SIMD_SVE,                 \
+      THETA_SIMD_SVE2, THETA_SIMD_SVE2_BITPERM, THETA_HAS_RED_ZONE_STLF_PAUSE, \
+      THETA_HAS_EVEX_HIGH_REGS, THETA_ARCH_X86_AMD,                            \
+      THETA_ARCH_AVX512_DOUBLE_PUMPED, THETA_HAS_FAST_FSRM)
+
 // ============================================================================
 // Layer 2: `theta::arch` Compile-Time Capability & Behavioral Traits
 // ============================================================================
@@ -519,6 +674,13 @@ inline constexpr bool kIsX86_64 = (THETA_ARCH_X86_64 != 0);
 inline constexpr bool kIsAarch64 = (THETA_ARCH_AARCH64 != 0);
 inline constexpr bool kIsLinux = (THETA_OS_LINUX != 0);
 inline constexpr bool kHasLinuxRseq = (THETA_HAS_LINUX_RSEQ != 0);
+
+// Preserved at 64B on Linux x86-64/AArch64 for ABI layout stability across
+// `alignas(kCacheLineBytes)` public structs.
+inline constexpr detail::ArchSize kCacheLineBytes = 64U;
+
+inline namespace THETA_ARCH_TRAITS_CT_NS {
+
 inline constexpr bool kHasSysvRedZone = (THETA_HAS_SYSV_RED_ZONE != 0);
 
 inline constexpr bool kTsanEnabled = (THETA_TSAN_ENABLED != 0);
@@ -560,10 +722,6 @@ inline constexpr bool kHasSve = (THETA_SIMD_SVE != 0);
 inline constexpr bool kHasSve2 = (THETA_SIMD_SVE2 != 0);
 inline constexpr bool kHasSve2Bitperm = (THETA_SIMD_SVE2_BITPERM != 0);
 
-// Preserved at 64B on Linux x86-64/AArch64 for ABI layout stability across
-// `alignas(kCacheLineBytes)` public structs.
-inline constexpr detail::ArchSize kCacheLineBytes = 64U;
-
 // Behavioral microarchitecture traits (strictly derived from Layer-1 macros)
 inline constexpr bool kHasRedZoneStlfPause =
     (THETA_HAS_RED_ZONE_STLF_PAUSE != 0);
@@ -572,6 +730,8 @@ inline constexpr bool kX86VendorAmd = (THETA_ARCH_X86_AMD != 0);
 inline constexpr bool kAvx512DoublePumped =
     (THETA_ARCH_AVX512_DOUBLE_PUMPED != 0);
 inline constexpr bool kHasFastFsrm = (THETA_HAS_FAST_FSRM != 0);
+
+}  // namespace THETA_ARCH_TRAITS_CT_NS
 
 // Canonical workspace backend tiers (`CONVENTIONS.md` §1)
 enum class Tier : detail::ArchU8 {
@@ -607,9 +767,18 @@ enum class Tier : detail::ArchU8 {
   return "unknown";
 }
 
+#ifndef THETA_BASELINE_HOT_INLINE
+#if defined(__clang__)
+#define THETA_BASELINE_HOT_INLINE inline
+#else
+#define THETA_BASELINE_HOT_INLINE THETA_FORCE_INLINE
+#endif
+#endif
+
 // Zero-header-bloat polite SMT / spin-loop pipeline yield hint (`pause` on
 // x86-64, low-latency `yield` on AArch64).
-THETA_FORCE_INLINE void cpu_relax() noexcept {
+THETA_PUSH_X86_BASELINE_TARGET
+THETA_BASELINE_HOT_INLINE void cpu_relax() noexcept {
 #if THETA_ARCH_X86_64
   __builtin_ia32_pause();
 #elif THETA_ARCH_AARCH64
@@ -618,5 +787,6 @@ THETA_FORCE_INLINE void cpu_relax() noexcept {
   __atomic_signal_fence(__ATOMIC_SEQ_CST);
 #endif
 }
+THETA_POP_X86_BASELINE_TARGET
 
 }  // namespace theta::arch
